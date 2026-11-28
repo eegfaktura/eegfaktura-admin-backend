@@ -39,7 +39,7 @@ object EegLegalType extends Enumeration {
   implicit val decoder: Decoder[Value] = Decoder.decodeEnumeration(this)
   implicit val encoder: Encoder[Value] = Encoder.encodeEnumeration(this)
 
-  val verein, genossenschaft, gesellschaft = Value
+  val verein, genossenschaft, gesellschaft, keine = Value
 }
 
 object EegSettlementType extends Enumeration {
@@ -226,6 +226,7 @@ object RegisterService {
                 case EegLegalType.verein => RegisterEegRequest.EEG_LEGAL.verein
                 case EegLegalType.gesellschaft => RegisterEegRequest.EEG_LEGAL.gesellschaft
                 case EegLegalType.genossenschaft => RegisterEegRequest.EEG_LEGAL.genossenschaft
+                case EegLegalType.keine => RegisterEegRequest.EEG_LEGAL.keine
                 case _ => RegisterEegRequest.EEG_LEGAL.verein
               }),
               (eeg.businessInfo.settlementInterval match {
