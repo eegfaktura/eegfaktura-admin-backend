@@ -8,6 +8,12 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+### Added
+- **Legal form „keine“** (platform#287): the registration accepts `businessInfo.legal = "keine"` for communities
+  without a legal entity (GEA, P2P) and passes it to the backend as gRPC `RegisterEegRequest.EEG_LEGAL.keine = 3`.
+  Contract change with eegfaktura-backend: roll out the backend (with `keine`) first, it refuses a legal form it does
+  not know; eegfaktura-admin offers the value.
+
 ### Changed
 - **CI: no image build for a commit that only changes `CHANGELOG.md`** (platform#239): pushes and pull requests whose
   only change is the CHANGELOG, such as the release PR, skip the image build and the checks (PR checks, security

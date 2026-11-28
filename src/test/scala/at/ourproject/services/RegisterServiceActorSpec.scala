@@ -197,6 +197,19 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
         List(RegisterEegRequest.GRID_AREA.P2P, RegisterEegRequest.GRID_AREA.EVA)
     }
 
+    "pass the legal form keine to the backend as its gRPC value (platform#287)" in {
+      EegStub.registered.clear()
+      val service = testKit.spawn(RegisterService(newUserKeycloak))
+      val probe = testKit.createTestProbe[Command]()
+      val base = eeg(online = false, PontonCommType.NONE)
+
+      service ! RegisterEeg(base.copy(businessInfo = base.businessInfo.copy(legal = EegLegalType.keine)), Nil, probe.ref)
+      probe.expectMessage(10.seconds, EegRegistered(201, ""))
+
+      EegStub.registered.toArray(Array.empty[RegisterEegRequest]).map(_.legal).toList shouldBe
+        List(RegisterEegRequest.EEG_LEGAL.keine)
+    }
+
     "answer 510 and create no user when Keycloak cannot tell whether the user exists" in {
       val created = new java.util.concurrent.atomic.AtomicBoolean(false)
       val kc = new KeycloakClient(null, null) {

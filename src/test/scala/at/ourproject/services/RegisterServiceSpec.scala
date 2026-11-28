@@ -86,6 +86,10 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
       decode[Eeg](registerBody.replace("\"verein\"", "\"club\"")).isLeft shouldBe true
     }
 
+    "decode the legal form keine (platform#287)" in {
+      decode[Eeg](registerBody.replace("\"verein\"", "\"keine\"")).map(_.businessInfo.legal) shouldBe Right(EegLegalType.keine)
+    }
+
     "decode the community types P2P and EVA and reject an unknown type (platform#229)" in {
       decode[Eeg](registerBody.replace("\"LOCAL\"", "\"P2P\"")).map(_.grid.area) shouldBe Right(GridAreaType.P2P)
       decode[Eeg](registerBody.replace("\"LOCAL\"", "\"EVA\"")).map(_.grid.area) shouldBe Right(GridAreaType.EVA)
