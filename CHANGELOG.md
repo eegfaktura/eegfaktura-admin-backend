@@ -8,6 +8,8 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+## [1.4.0] – 2026-11-29
+
 ### Added
 - **Legal form „keine“** (platform#287): the registration accepts `businessInfo.legal = "keine"` for communities
   without a legal entity (GEA, P2P) and passes it to the backend as gRPC `RegisterEegRequest.EEG_LEGAL.keine = 3`.
