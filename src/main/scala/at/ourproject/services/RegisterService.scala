@@ -64,7 +64,8 @@ object RegisterService {
 
   trait ResponseCommand extends Command
 
-  case class PontonInfo(username: String, password: String, domain: String, host: Option[String], port: Option[Int], pontonCommType: PontonComm)
+  /** host and port, which eegfaktura-admin still sends, are not read: Ponton is reached through eda-xp. */
+  case class PontonInfo(username: String, password: String, domain: String, pontonCommType: PontonComm)
 
   case class PontonRegInfo(tenant: String, rcNumber: String, pontonInfo: PontonInfo)
 
@@ -197,16 +198,13 @@ object RegisterService {
           Option(eeg.user.password).filter(_.nonEmpty)))
     }
 
-  def registerPonton(eeg: Eeg, pontonClient: RegisterPontonServiceClient)(implicit ec: ExecutionContext): Future[Boolean]  = {
-    eeg.pontonInfo.pontonCommType match {
-      case PontonCommType.NONE => Future(true)
-      case _ if eeg.online =>
-        pontonClient.register(
-          RegisterPontonRequest(eeg.rcNumber.toUpperCase(), eeg.pontonInfo.username, eeg.pontonInfo.password, eeg.pontonInfo.domain,
-            pontonCommType = KepCommType)).map(r => r.status == 200)
-      case _ => Future(true)
-    }
-  }
+  /** Registers an online community with a Ponton connection at eda-xp; true when there is nothing to register. */
+  def registerPonton(eeg: Eeg, pontonClient: RegisterPontonServiceClient)(implicit ec: ExecutionContext): Future[Boolean] =
+    if (eeg.online && eeg.pontonInfo.pontonCommType != PontonCommType.NONE)
+      pontonClient.register(
+        RegisterPontonRequest(eeg.rcNumber.toUpperCase(), eeg.pontonInfo.username, eeg.pontonInfo.password, eeg.pontonInfo.domain,
+          pontonCommType = KepCommType)).map(r => r.status == 200)
+    else Future.successful(true)
 
   def apply(keycloakClient: KeycloakClient): Behavior[Command] = {
     Behaviors.setup[Command] { context =>

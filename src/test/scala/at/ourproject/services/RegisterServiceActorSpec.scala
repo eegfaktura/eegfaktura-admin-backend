@@ -79,7 +79,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
   private def pontonRegister(probe: TestProbe[Command]): PontonRegister =
     PontonRegister("TE100002", "te100002",
-      PontonInfo("te100002", "secret", "eda.test", None, None, PontonCommType.KEP), probe.ref)
+      PontonInfo("te100002", "secret", "eda.test", PontonCommType.KEP), probe.ref)
 
   "PontonRegister" should {
     "reply with the success status when registration and update succeed (update 201)" in {
@@ -129,7 +129,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
       Grid(id = "AT03001", name = "NETZ GR", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
       Contact(street = "Allee", streetNumber = "1a", city = "Solarvilage", zip = "3456", web = None, phone = None),
-      PontonInfo(username = "te100002", password = "secret", domain = "eda.test", host = None, port = None, pontonCommType = commType),
+      PontonInfo(username = "te100002", password = "secret", domain = "eda.test", pontonCommType = commType),
       UserInfo(username = "tester", password = "", firstname = "Tester", lastname = "Korrekt", email = "tester@test.local"))
 
   /** No account has the e-mail yet; records the logins it creates with their tenant. */
@@ -473,7 +473,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
 
       service ! PontonRegister("TE100002", "te100002",
-        PontonInfo("te100002", "secret", "eda.test", None, None, PontonCommType.MAIL), probe.ref)
+        PontonInfo("te100002", "secret", "eda.test", PontonCommType.MAIL), probe.ref)
 
       probe.expectMessage(10.seconds, PontonRegisterResponse(400, MailNotSupported))
       PontonStub.registered.size shouldBe 0
@@ -489,7 +489,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
 
       service ! PontonRegister("TE100002", "te100002",
-        PontonInfo("te100002", "secret", "eda.test", None, None, PontonCommType.NONE), probe.ref)
+        PontonInfo("te100002", "secret", "eda.test", PontonCommType.NONE), probe.ref)
 
       probe.expectMessage(10.seconds, PontonRegisterResponse(400, NoPontonSelected))
       PontonStub.registered.size shouldBe 0
@@ -503,7 +503,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(null))
       val probe = testKit.createTestProbe[Command]()
       def ponton(rcNumber: String) =
-        PontonRegister("TE100002", rcNumber, PontonInfo("te100002", "secret", "eda.test", None, None, PontonCommType.KEP), probe.ref)
+        PontonRegister("TE100002", rcNumber, PontonInfo("te100002", "secret", "eda.test", PontonCommType.KEP), probe.ref)
 
       // the RC number is upper-cased in the message handler itself: without one the handler throws
       LoggingTestKit.error[NullPointerException].expect {

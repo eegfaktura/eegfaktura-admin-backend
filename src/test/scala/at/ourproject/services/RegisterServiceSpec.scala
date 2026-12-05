@@ -42,8 +42,7 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     grid = Grid(id = "AT003000", name = "NETZ GR", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
     contact = Contact(street = "Allee", streetNumber = "1a", city = "Solarvillage", zip = "3456",
       web = Some("http://tester.com"), phone = Some("3123123123")),
-    pontonInfo = PontonInfo(username = "te100002", password = "123456", domain = "edanet.at",
-      host = Some(""), port = Some(0), pontonCommType = PontonCommType.KEP),
+    pontonInfo = PontonInfo(username = "te100002", password = "123456", domain = "edanet.at", pontonCommType = PontonCommType.KEP),
     user = UserInfo(username = "", password = "", firstname = "Hans", lastname = "Huber", email = "tester@test.com"))
 
   /** Records every request; answers with the given status. No network. */
@@ -193,7 +192,7 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
         BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
         Grid(id = "AT03001", name = "N", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
         Contact(street = "A", streetNumber = "1", city = "C", zip = "1", web = None, phone = None),
-        PontonInfo(username = "", password = "", domain = "", host = None, port = None, pontonCommType = PontonCommType.NONE),
+        PontonInfo(username = "", password = "", domain = "", pontonCommType = PontonCommType.NONE),
         UserInfo(username = "u", password = "", firstname = "Kontakt", lastname = "Person", email = "kontakt@test.local"),
         Some(List(
           AccountUser("Haupt", "Account", "haupt@test.local"),

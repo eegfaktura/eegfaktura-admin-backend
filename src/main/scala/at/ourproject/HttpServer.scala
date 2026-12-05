@@ -13,7 +13,6 @@ object HttpServer {
   private val log: Logger = LoggerFactory.getLogger(getClass)
 
   def startHttpServer(routes: Route)(implicit system: ActorSystem[_]): Unit = {
-    // Akka HTTP still needs a classic ActorSystem to start
     import system.executionContext
 
     val futureBinding = Http().newServerAt(interface = "0.0.0.0", port = 8085).bind(routes)

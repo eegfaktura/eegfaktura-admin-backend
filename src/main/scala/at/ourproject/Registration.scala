@@ -24,7 +24,7 @@ object Registration extends App {
   LogSettings.bridgeJavaUtilLogging()
   LogSettings.logStart()
 
-  implicit val log: Logger = LoggerFactory.getLogger(getClass)
+  val log: Logger = LoggerFactory.getLogger(getClass)
   private val keycloakConfig = KeycloakConfig.keycloakAdminConfig
   private val keycloakJWTConfig = KeycloakConfig.keycloakJWTConfig
   val keycloakClient = KeycloakClient(keycloakConfig)
@@ -42,10 +42,8 @@ object Registration extends App {
     val masterNode = context.spawnAnonymous(AdminService())
 
     val issuer = s"${keycloakJWTConfig.auth.url.stripSuffix("/")}/realms/${keycloakJWTConfig.auth.realm}"
-    // JWKS-Fetch-URL optional getrennt vom Issuer: in Prod muss der Issuer die
-    // oeffentliche Keycloak-URL sein (iss-Check), der JWKS-Fetch aber cluster-
-    // intern laufen (LB-Hairpin + ingress-TLS). Ohne Override = aus dem Issuer
-    // abgeleitet (bisheriges Verhalten, Dev unveraendert).
+    // The JWKS URL can differ from the issuer: in prod the issuer must be the public Keycloak URL (iss check), while
+    // the keys are fetched inside the cluster (load balancer hairpin, ingress TLS). Without it, derived from the issuer.
     val jwksUrl =
       if (KeycloakConfig.config.hasPath("keycloakAuthenticator.jwksUrl"))
         KeycloakConfig.config.getString("keycloakAuthenticator.jwksUrl")
