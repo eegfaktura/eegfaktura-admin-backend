@@ -8,6 +8,9 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+### Security
+- Security relevant — no default database credentials; the start fails if the password is missing (tracking admin-backend 261205-mm4).
+
 ### Fixed
 - Security relevant â€” details not published (tracking 261205-mm1).
 

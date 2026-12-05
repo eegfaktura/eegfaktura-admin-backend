@@ -25,6 +25,7 @@ object Registration extends App {
   LogSettings.logStart()
 
   val log: Logger = LoggerFactory.getLogger(getClass)
+  KeycloakConfig.requireDatabaseCredentials()
   private val keycloakConfig = KeycloakConfig.keycloakAdminConfig
   private val keycloakJWTConfig = KeycloakConfig.keycloakJWTConfig
   val keycloakClient = KeycloakClient(keycloakConfig)

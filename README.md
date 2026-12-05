@@ -72,7 +72,8 @@ Environment variables (names only — never commit secret values):
 | `KEYCLOAK_ADMIN_CLI_AUDIENCE`, `KEYCLOAK_ADMIN_CLI_SECRET` | admin-cli client for realm operations |
 | `REGISTER_SERVICE_HOST_EEG` | gRPC host of `eegfaktura-backend` (EEG registration) |
 | `REGISTER_SERVICE_HOST_PONTON` | gRPC host of `eegfaktura-eda-xp` (Ponton/KEP registration) |
-| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DBNAME`, `DATABASE_USER`, `DATABASE_PASSWORD` (or `DB_PASSWORD`, which wins when both are set) | PostgreSQL connection |
+| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DBNAME` | PostgreSQL connection (defaults: `localhost`, `4432`, `postgresdb`) |
+| `DATABASE_USER`, `DATABASE_PASSWORD` (or `DB_PASSWORD`, which wins when both are set) | PostgreSQL credentials, **required, no default** (or set them in the mounted config); the start fails when one is missing |
 | `LOG_LEVEL` | root log level, also for Pekko: `trace`, `debug`, `info`, `warn` (or `warning`), `error` (default `info`); empty counts as unset, an unknown value stops the start |
 | `LOG_LEVEL_HTTP_CLIENT` | log level of the Keycloak admin client's HTTP stack (`org.apache.http`, `org.jboss.resteasy`; default `warn`, does not follow `LOG_LEVEL`); its raw traffic and headers are always off |
 | `LOG_LEVEL_APP` | log level of the application loggers `at.ourproject.*` (default: `LOG_LEVEL`); `debug` only for troubleshooting |

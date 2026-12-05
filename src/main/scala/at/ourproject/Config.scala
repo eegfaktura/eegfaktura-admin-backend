@@ -30,6 +30,18 @@ object KeycloakConfig {
     )
   }
 
+  def requireDatabaseCredentials(): Unit = requireDatabaseCredentials(config)
+
+  // The database user and password have no default; fail fast when one is missing or empty.
+  private[ourproject] def requireDatabaseCredentials(c: Config): Unit = {
+    def value(key: String) = if (c.hasPath(key)) c.getString(key).trim else ""
+    if (value("slick.pgsql.vfeeg.properties.user").isEmpty || value("slick.pgsql.vfeeg.properties.password").isEmpty) {
+      val msg = "DATABASE_USER / DATABASE_PASSWORD (or DB_PASSWORD) is not set (slick.pgsql.vfeeg.properties.user/password): the database credentials are required"
+      LoggerFactory.getLogger(getClass).error(msg)
+      throw new IllegalStateException(msg)
+    }
+  }
+
   def keycloakJWTConfig: Configuration = Configuration(
     Auth(
       url = config.getString("keycloakAuthenticator.url"),
