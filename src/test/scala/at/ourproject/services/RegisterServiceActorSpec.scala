@@ -5,6 +5,7 @@ import at.ourproject.admin.{AdminEegService, AdminEegServiceHandler, UpdateEegRe
 import at.ourproject.keycloak.KeycloakClient
 import at.ourproject.logging.LogContext
 import at.ourproject.register.{EegRequest, EegResponse, RegisterEegRequest, RegisterEegService, RegisterEegServiceHandler, RegisteredEegReply}
+import at.ourproject.dao.SettlementIntervalType
 import at.ourproject.services.RegisterService._
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko.actor.testkit.typed.scaladsl.{ActorTestKit, LoggingTestKit, TestProbe}
@@ -125,7 +126,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
   private def eeg(online: Boolean, commType: PontonCommType.Value): Eeg =
     Eeg("te100002", "te100002", "UNITTEST", "UNIT TEST REGISTRATION", "", online,
       AccountInfo(iban = "ATIBAN000111", owner = "Tester", sepa = false),
-      BusinessInfo(legal = EegLegalType.verein, settlementInterval = EegSettlementType.MONTHLY),
+      BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
       Grid(id = "AT03001", name = "NETZ GR", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
       Contact(street = "Allee", streetNumber = "1a", city = "Solarvilage", zip = "3456", web = None, phone = None),
       PontonInfo(username = "te100002", password = "secret", domain = "eda.test", host = None, port = None, pontonCommType = commType),

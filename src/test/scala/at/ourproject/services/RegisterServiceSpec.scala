@@ -1,6 +1,7 @@
 package at.ourproject.services
 
 import at.energydash.admin.{RegisterPontonRequest, RegisterPontonServiceClient, RegisteredPontonReply}
+import at.ourproject.dao.SettlementIntervalType
 import at.ourproject.services.RegisterService._
 import io.circe.generic.auto._
 import io.circe.parser.decode
@@ -37,7 +38,7 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     tenant = "te100002", rcNumber = "te100002", communityId = "AT0030000000000TE10000200000001",
     name = "UNITTEST", description = "UNIT TEST REGISTRATION", online = false,
     accountInfo = AccountInfo(iban = "ATIBAN000111", owner = "Tester", sepa = false),
-    businessInfo = BusinessInfo(legal = EegLegalType.verein, settlementInterval = EegSettlementType.MONTHLY),
+    businessInfo = BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
     grid = Grid(id = "AT003000", name = "NETZ GR", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
     contact = Contact(street = "Allee", streetNumber = "1a", city = "Solarvillage", zip = "3456",
       web = Some("http://tester.com"), phone = Some("3123123123")),
@@ -148,6 +149,15 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     }
   }
 
+  "GrpcLegal and GrpcSettlement" should {
+    "map every legal form and settlement interval to the gRPC value of the same name" in {
+      EegLegalType.values.toList.map(l => l.toString -> GrpcLegal.get(l).map(_.name)) shouldBe
+        EegLegalType.values.toList.map(l => l.toString -> Some(l.toString))
+      SettlementIntervalType.values.toList.map(s => s.toString -> GrpcSettlement.get(s).map(_.name)) shouldBe
+        SettlementIntervalType.values.toList.map(s => s.toString -> Some(s.toString))
+    }
+  }
+
   "invalidAccount" should {
     "accept first name, last name and an e-mail" in {
       invalidAccount(AccountUser("Anna", "Ott", " anna@test.local ")) shouldBe None
@@ -180,7 +190,7 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     "drop duplicates, ignoring case and blanks, keep the contact only if listed, and take the contact without a list" in {
       val eeg = Eeg("te100002", "te100002", "UNITTEST", "UNIT TEST", "", false,
         AccountInfo(iban = "AT", owner = "T", sepa = false),
-        BusinessInfo(legal = EegLegalType.verein, settlementInterval = EegSettlementType.MONTHLY),
+        BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
         Grid(id = "AT03001", name = "N", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
         Contact(street = "A", streetNumber = "1", city = "C", zip = "1", web = None, phone = None),
         PontonInfo(username = "", password = "", domain = "", host = None, port = None, pontonCommType = PontonCommType.NONE),

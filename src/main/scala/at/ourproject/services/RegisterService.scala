@@ -42,15 +42,6 @@ object EegLegalType extends Enumeration {
   val verein, genossenschaft, gesellschaft, keine = Value
 }
 
-object EegSettlementType extends Enumeration {
-  type EegSettlement = Value
-
-  implicit val decoder: Decoder[Value] = Decoder.decodeEnumeration(this)
-  implicit val encoder: Encoder[Value] = Encoder.encodeEnumeration(this)
-
-  val ANNUAL, BIANNUAL, QUARTER, MONTHLY = Value
-}
-
 object PontonCommType extends Enumeration {
   type PontonComm = Value
 
@@ -63,7 +54,8 @@ object PontonCommType extends Enumeration {
 object RegisterService {
 
   import at.ourproject.services.EegLegalType.EegLegal
-  import at.ourproject.services.EegSettlementType.EegSettlement
+  import at.ourproject.dao.SettlementIntervalType
+  import at.ourproject.dao.SettlementIntervalType.SettlementIntervalType
   import at.ourproject.services.GridAllocationType.GridAllocation
   import at.ourproject.services.GridAreaType.GridArea
   import at.ourproject.services.PontonCommType.PontonComm
@@ -80,7 +72,7 @@ object RegisterService {
 
   case class AccountInfo(iban: String, owner: String, sepa: Boolean)
 
-  case class BusinessInfo(legal: EegLegal, settlementInterval: EegSettlement)
+  case class BusinessInfo(legal: EegLegal, settlementInterval: SettlementIntervalType)
 
   case class Grid(id: String, name: String, area: GridArea, allocation: GridAllocation)
 
@@ -137,6 +129,20 @@ object RegisterService {
     GridAreaType.GEA -> RegisterEegRequest.GRID_AREA.GEA,
     GridAreaType.P2P -> RegisterEegRequest.GRID_AREA.P2P,
     GridAreaType.EVA -> RegisterEegRequest.GRID_AREA.EVA)
+
+  /** The gRPC value of each legal form. */
+  val GrpcLegal: Map[EegLegal, RegisterEegRequest.EEG_LEGAL] = Map(
+    EegLegalType.verein -> RegisterEegRequest.EEG_LEGAL.verein,
+    EegLegalType.gesellschaft -> RegisterEegRequest.EEG_LEGAL.gesellschaft,
+    EegLegalType.genossenschaft -> RegisterEegRequest.EEG_LEGAL.genossenschaft,
+    EegLegalType.keine -> RegisterEegRequest.EEG_LEGAL.keine)
+
+  /** The gRPC value of each settlement interval. */
+  val GrpcSettlement: Map[SettlementIntervalType, RegisterEegRequest.EEG_SETTELMENT] = Map(
+    SettlementIntervalType.ANNUAL -> RegisterEegRequest.EEG_SETTELMENT.ANNUAL,
+    SettlementIntervalType.BIANNUAL -> RegisterEegRequest.EEG_SETTELMENT.BIANNUAL,
+    SettlementIntervalType.QUARTER -> RegisterEegRequest.EEG_SETTELMENT.QUARTER,
+    SettlementIntervalType.MONTHLY -> RegisterEegRequest.EEG_SETTELMENT.MONTHLY)
 
   /** Groups of every account of a community: all accounts have the same rights (platform#166). */
   val AccountGroups: List[String] = List("EEG_ADMIN", "EEG_OWNER")
@@ -232,20 +238,8 @@ object RegisterService {
             val tenant = validTenant(eeg.tenant).get
             val request = RegisterEegRequest(tenant, eeg.rcNumber.toUpperCase(), eeg.communityId, eeg.name, eeg.description,
               eeg.accountInfo.iban, eeg.accountInfo.owner, eeg.accountInfo.sepa,
-              (eeg.businessInfo.legal match {
-                case EegLegalType.verein => RegisterEegRequest.EEG_LEGAL.verein
-                case EegLegalType.gesellschaft => RegisterEegRequest.EEG_LEGAL.gesellschaft
-                case EegLegalType.genossenschaft => RegisterEegRequest.EEG_LEGAL.genossenschaft
-                case EegLegalType.keine => RegisterEegRequest.EEG_LEGAL.keine
-                case _ => RegisterEegRequest.EEG_LEGAL.verein
-              }),
-              (eeg.businessInfo.settlementInterval match {
-                case EegSettlementType.ANNUAL => RegisterEegRequest.EEG_SETTELMENT.ANNUAL
-                case EegSettlementType.BIANNUAL => RegisterEegRequest.EEG_SETTELMENT.BIANNUAL
-                case EegSettlementType.QUARTER => RegisterEegRequest.EEG_SETTELMENT.QUARTER
-                case EegSettlementType.MONTHLY => RegisterEegRequest.EEG_SETTELMENT.MONTHLY
-                case _ => RegisterEegRequest.EEG_SETTELMENT.ANNUAL
-              }), eeg.grid.id, eeg.grid.name, GrpcGridArea(eeg.grid.area),
+              GrpcLegal(eeg.businessInfo.legal), GrpcSettlement(eeg.businessInfo.settlementInterval),
+              eeg.grid.id, eeg.grid.name, GrpcGridArea(eeg.grid.area),
               // STATIC is refused above (E6)
               RegisterEegRequest.GRID_ALLOCATION.DYNAMIC, s"${eeg.user.firstname} ${eeg.user.lastname}", eeg.contact.street, eeg.contact.streetNumber, eeg.contact.city, eeg.contact.zip,
               eeg.user.email, eeg.contact.web, eeg.contact.phone, eeg.online,
