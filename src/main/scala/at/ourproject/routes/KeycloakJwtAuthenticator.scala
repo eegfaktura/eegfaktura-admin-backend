@@ -49,23 +49,14 @@ class KeycloakJwtAuthenticator(jwksUrl: String, expectedIssuer: String, expected
     p
   }
 
-  // Validate token and return JWTClaimsSet on success
+  // The claims of a valid token; the payload is parsed once, by the processor. The token's own claims are
+  // never logged before the check.
   private def validateAndGetClaims(token: String): Future[JWTClaimsSet] = Future {
     val signedJWT = SignedJWT.parse(token)
 
-    // Log header fields (kid, alg)
     val kid = Option(signedJWT.getHeader.getKeyID).getOrElse("<no-kid>")
     val alg = Option(signedJWT.getHeader.getAlgorithm).map(_.getName).getOrElse("<no-alg>")
     log.debug("Parsed token header: kid={}, alg={}", kid, alg)
-
-    // Inspect unverified claims for quick debugging (this doesn't verify signature)
-    val unverifiedClaims = Option(signedJWT.getJWTClaimsSet)
-    unverifiedClaims.foreach { c =>
-      val iss = Option(c.getIssuer).getOrElse("")
-      val aud = Option(c.getAudience).map(_.asScala.mkString(",")).getOrElse("")
-      val exp = Option(c.getExpirationTime).map(_.toString).getOrElse("<none>")
-      log.debug("Unverified claims: iss={}, aud={}, exp={}", iss, aud, exp)
-    }
 
     try {
       // signature (via the key selector) and claims (via the claims verifier)
@@ -83,16 +74,14 @@ class KeycloakJwtAuthenticator(jwksUrl: String, expectedIssuer: String, expected
     }
   }(LogContext.inherited(ec))
 
-  // Extract user principal (adapt to your needs)
   private def claimsToUser(claims: JWTClaimsSet): AuthenticatedUser = {
     val subject = Option(claims.getSubject).getOrElse("")
     val preferredUsername = Option(claims.getStringClaim("preferred_username"))
-    // Convert all claims to a Scala Map (careful with nested objects; keep them as Java Maps/lists)
     val allClaims = Option(claims.getClaims).map(_.asScala.toMap).getOrElse(Map.empty).view.mapValues(_.asInstanceOf[Any]).toMap
     AuthenticatedUser(subject, preferredUsername, allClaims)
   }
 
-  // Authenticator used by Akka HTTP authenticateOAuth2Async
+  // for authenticateOAuth2Async
   def authenticate(credentials: Credentials): Future[Option[AuthenticatedUser]] = credentials match {
     case Credentials.Provided(token) =>
       validateAndGetClaims(token)
