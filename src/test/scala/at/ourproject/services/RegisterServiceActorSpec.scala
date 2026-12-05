@@ -101,8 +101,8 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       probe.expectMessage(10.seconds, PontonRegisterResponse(200, "registered"))
     }
 
-    "reply with the update status when the EEG update reports a failure" in {
-      AdminStub.reply = () => Future.successful(UpdateEegReply(status = 502, message = "update failed"))
+    "reply 502 with the backend's message when the EEG update reports a failure" in {
+      AdminStub.reply = () => Future.successful(UpdateEegReply(status = 404, message = "update failed"))
       val service = testKit.spawn(RegisterService(null))
       val probe = testKit.createTestProbe[Command]()
 
@@ -111,14 +111,14 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       probe.expectMessage(10.seconds, PontonRegisterResponse(502, "update failed"))
     }
 
-    "reply 500 when the EEG update call fails" in {
+    "reply 502 when the EEG update call fails" in {
       AdminStub.reply = () => Future.failed(new RuntimeException("backend down"))
       val service = testKit.spawn(RegisterService(null))
       val probe = testKit.createTestProbe[Command]()
 
       service ! pontonRegister(probe)
 
-      probe.expectMessageType[PontonRegisterResponse](10.seconds).status shouldBe 500
+      probe.expectMessageType[PontonRegisterResponse](10.seconds).status shouldBe 502
     }
   }
 
@@ -388,7 +388,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
         service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), Nil, probe.ref)
 
-        probe.expectMessage(10.seconds, EegRegisterError(501, "Creating Tenant failed!"))
+        probe.expectMessage(10.seconds, EegRegisterError(502, "Creating Tenant failed!"))
         PontonStub.registered.size shouldBe 0
       } finally EegStub.status = 201
     }
@@ -403,7 +403,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
         service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), Nil, probe.ref)
 
-        probe.expectMessage(10.seconds, EegRegisterError(501, "Creating Tenant failed!"))
+        probe.expectMessage(10.seconds, EegRegisterError(502, "Creating Tenant failed!"))
         PontonStub.registered.size shouldBe 0
       } finally EegStub.status = 201
     }

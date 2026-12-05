@@ -120,6 +120,9 @@ object RegisterService {
 
   /** RegisteredEegReply.status of the backend: the tenant exists, nothing was written (261015-ca1). */
   val EegExistsStatus: Int = 409
+
+  /** The backend or eda-xp refused the step or could not be called (HTTP 502 Bad Gateway). */
+  val UpstreamFailed: Int = 502
   def eegAlreadyRegistered(tenant: String, rcNumber: String): String =
     s"EEG ist bereits registriert (Tenant ${tenant.toUpperCase()}, RC-Nummer ${rcNumber.toUpperCase()}). Es wurde nichts geändert; fehlende Logins oder Ponton über „EEG Accounts“ bzw. „Ponton Verbindung“ ergänzen."
 
@@ -263,10 +266,10 @@ object RegisterService {
                 replyTo ! EegRegistered(201, "", setupAccounts(keycloakClient, tenant, registrationLogins(eeg), groups))
               case Failure(e) =>
                 log.error("Failure Create User", e)
-                replyTo ! EegRegisterError(502, s"Creating Tenant failed! ${e.getMessage}")
+                replyTo ! EegRegisterError(UpstreamFailed, s"Creating Tenant failed! ${e.getMessage}")
               case Success((status, _)) =>
                 log.error(s"Error creating EEG (backend status $status, no Ponton registration)")
-                replyTo ! EegRegisterError(501, "Creating Tenant failed!")
+                replyTo ! EegRegisterError(UpstreamFailed, "Creating Tenant failed!")
             }(LogContext.inherited(ec))
           }
 
@@ -314,12 +317,12 @@ object RegisterService {
                 )) onComplete {
                   case Success(update) if update.status == 200 || update.status == 201 =>
                     replyTo ! PontonRegisterResponse(value.status, value.message)
-                  case Success(update) => replyTo ! PontonRegisterResponse(update.status, update.message)
-                  case Failure(ex) => replyTo ! PontonRegisterResponse(500, ex.getMessage)
+                  case Success(update) => replyTo ! PontonRegisterResponse(UpstreamFailed, update.message)
+                  case Failure(ex) => replyTo ! PontonRegisterResponse(UpstreamFailed, ex.getMessage)
                 }
               }
-              case Success(value) => replyTo ! PontonRegisterResponse(500, value.message)
-              case Failure(exception) => replyTo ! PontonRegisterResponse(500, exception.getMessage)
+              case Success(value) => replyTo ! PontonRegisterResponse(UpstreamFailed, value.message)
+              case Failure(exception) => replyTo ! PontonRegisterResponse(UpstreamFailed, exception.getMessage)
             }
         }
         Behaviors.same

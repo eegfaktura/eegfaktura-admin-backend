@@ -7,7 +7,7 @@ import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.actor.typed.{ActorSystem, Behavior}
 import org.apache.pekko.http.scaladsl.Http
 import org.apache.pekko.http.scaladsl.model.headers.OAuth2BearerToken
-import org.apache.pekko.http.scaladsl.model.{ContentTypes, HttpEntity, HttpMethods, HttpRequest, StatusCodes, headers}
+import org.apache.pekko.http.scaladsl.model.{ContentTypes, HttpEntity, HttpMethods, HttpRequest, StatusCode, StatusCodes, headers}
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.matchers.should.Matchers
@@ -24,9 +24,16 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
 
   private val refusal = RegisterService.EegRegisterError(409, RegisterService.eegAlreadyRegistered("te100002", "te100002"))
 
+  // the service's answers; a registration is refused as existing unless a test says otherwise
+  @volatile private var registerReply: RegisterService.Command = refusal
+  @volatile private var pontonReply: RegisterService.Command = RegisterService.PontonRegisterResponse(200, "registered")
+
   private val refusingNode: Behavior[RegisterService.Command] = Behaviors.receiveMessage {
     case RegisterService.RegisterEeg(_, _, replyTo) =>
-      replyTo ! refusal
+      replyTo ! registerReply
+      Behaviors.same
+    case RegisterService.PontonRegister(_, _, _, replyTo) =>
+      replyTo ! pontonReply
       Behaviors.same
     case _ => Behaviors.same
   }
@@ -83,6 +90,55 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
       val body = Await.result(response.entity.toStrict(5.seconds), 10.seconds).data.utf8String
       body should include(""""code":400""")
       body should include(RegisterService.StaticAllocationRefused)
+    }
+  }
+
+  private def postAt(uri: String, body: String): (StatusCode, String) = {
+    val response = Await.result(Http().singleRequest(HttpRequest(HttpMethods.POST, s"http://127.0.0.1:$port$uri",
+      List(headers.Authorization(OAuth2BearerToken("token"))), HttpEntity(ContentTypes.`application/json`, body))), 10.seconds)
+    (response.status, Await.result(response.entity.toStrict(5.seconds), 10.seconds).data.utf8String)
+  }
+
+  "POST /eeg/register with the service's answer" should {
+    "answer 201 with code, message and the accounts for a registered EEG" in {
+      registerReply = RegisterService.EegRegistered(201, "", List(RegisterService.AccountResult("t@test.local", "created", "")))
+      try {
+        val (status, body) = postAt("/eeg/register", eeg)
+        status shouldBe StatusCodes.Created
+        body should include(""""code":201""")
+        body should include(""""status":"created"""")
+      } finally registerReply = refusal
+    }
+
+    "answer 502 with code and message when the backend refused or could not be called" in {
+      registerReply = RegisterService.EegRegisterError(502, "Creating Tenant failed!")
+      try {
+        val (status, body) = postAt("/eeg/register", eeg)
+        status shouldBe StatusCodes.BadGateway
+        body should include(""""code":502""")
+      } finally registerReply = refusal
+    }
+  }
+
+  "POST /eeg/ponton" should {
+    val ponton = """{"tenant":"te100002","rcNumber":"te100002","pontonInfo":{"username":"u","password":"p","domain":"d","pontonCommType":"KEP"}}"""
+
+    "answer 200 with status and message when the connection is registered" in {
+      val (status, body) = postAt("/eeg/ponton", ponton)
+      status shouldBe StatusCodes.OK
+      body should include(""""status":200""")
+    }
+
+    "answer with the status of the refusal, which the body still carries" in {
+      Seq(400 -> StatusCodes.BadRequest, 502 -> StatusCodes.BadGateway).foreach { case (code, expected) =>
+        pontonReply = RegisterService.PontonRegisterResponse(code, "refused")
+        try {
+          val (status, body) = postAt("/eeg/ponton", ponton)
+          status shouldBe expected
+          body should include(s""""status":$code""")
+          body should include(""""message":"refused"""")
+        } finally pontonReply = RegisterService.PontonRegisterResponse(200, "registered")
+      }
     }
   }
 

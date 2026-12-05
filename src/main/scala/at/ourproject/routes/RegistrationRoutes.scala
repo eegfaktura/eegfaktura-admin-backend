@@ -36,9 +36,8 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                     ref => RegisterService.RegisterEeg(eeg, AccountGroups, ref)
                   )(keycloakTimeout, scheduler).mapTo[RegisterService.ResponseCommand]
                   onSuccess(processFuture) {
-                    case res: RegisterService.EegRegistered => complete(res)
-                    case err: RegisterService.EegRegisterError if err.code == RegisterService.EegExistsStatus => complete(StatusCodes.Conflict, err)
-                    case err: RegisterService.EegRegisterError => complete(StatusCodes.BadRequest, err)
+                    case res: RegisterService.EegRegistered => complete(StatusCodes.Created, res)
+                    case err: RegisterService.EegRegisterError => complete(Router.errorStatus(err.code), err)
                     case _ => complete(StatusCodes.InternalServerError)
                   }
                 } }
@@ -53,7 +52,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                       ref => RegisterService.PontonRegister(pontonRegInfo.tenant, pontonRegInfo.rcNumber, pontonRegInfo.pontonInfo, ref)
                     )(timeout, scheduler).mapTo[RegisterService.PontonRegisterResponse]
                     onSuccess(processFuture) { res =>
-                      complete(res)
+                      if (res.status == 200) complete(res) else complete(Router.errorStatus(res.status), res)
                     }
                   }
                 }

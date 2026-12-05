@@ -2,7 +2,7 @@ package at.ourproject.routes
 
 import org.apache.pekko.actor.typed.scaladsl.AskPattern.Askable
 import org.apache.pekko.actor.typed.{ActorRef, ActorSystem, Scheduler}
-import org.apache.pekko.http.scaladsl.model.{StatusCode, StatusCodes}
+import org.apache.pekko.http.scaladsl.model.StatusCodes
 import org.apache.pekko.http.scaladsl.server.Directives._
 import org.apache.pekko.http.scaladsl.server.Route
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
@@ -58,7 +58,7 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
             case AdminService.MessageUpdateOk => readBack(updateMsg)
             case AdminService.MessageUpdateFail(status, reason, cause) =>
               log.error("Message Update Failed - {}", reason, cause.orNull)
-              complete(AdminRoutes.errorStatus(status))
+              complete(Router.errorStatus(status))
           }
         }
       }
@@ -79,10 +79,4 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
     }
   )
   override def route: Route = adminRoutes
-}
-
-object AdminRoutes {
-  /** The HTTP status of a refused or failed update: the given one if it is a client or server error, else 500. */
-  def errorStatus(status: Int): StatusCode =
-    StatusCodes.getForKey(status).filter(_.isFailure).getOrElse(StatusCodes.InternalServerError)
 }
