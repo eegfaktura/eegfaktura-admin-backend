@@ -57,7 +57,10 @@ docker run -p 8085:8085 -v ./application.conf:/conf/application.conf \
 
 The defaults are in `src/main/resources/reference.conf` and always apply. The image starts with
 `-Dconfig.file=/conf/application.conf`; that file only needs the keys it changes (an empty file is enough when the
-environment variables below are set).
+environment variables below are set). Check the zones' file (eegfaktura-gitops, ConfigMap
+`registration-backend-config`) before trimming it: it sets `keycloak.url` for the admin-cli client explicitly, which
+is not the value derived from `KEYCLOAK_URL`, and it sets the gRPC hosts and the database settings as literals.
+HTTP/2 (`pekko.http.server.preview.enable-http2`) has no default here and is set there too.
 
 Environment variables (names only — never commit secret values):
 
@@ -69,7 +72,7 @@ Environment variables (names only — never commit secret values):
 | `KEYCLOAK_ADMIN_CLI_AUDIENCE`, `KEYCLOAK_ADMIN_CLI_SECRET` | admin-cli client for realm operations |
 | `REGISTER_SERVICE_HOST_EEG` | gRPC host of `eegfaktura-backend` (EEG registration) |
 | `REGISTER_SERVICE_HOST_PONTON` | gRPC host of `eegfaktura-eda-xp` (Ponton/KEP registration) |
-| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DBNAME`, `DATABASE_USER`, `DATABASE_PASSWORD` | PostgreSQL connection |
+| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_DBNAME`, `DATABASE_USER`, `DATABASE_PASSWORD` (or `DB_PASSWORD`, which wins when both are set) | PostgreSQL connection |
 | `LOG_LEVEL` | root log level, also for Pekko: `trace`, `debug`, `info`, `warn` (or `warning`), `error` (default `info`); empty counts as unset, an unknown value stops the start |
 | `LOG_LEVEL_HTTP_CLIENT` | log level of the Keycloak admin client's HTTP stack (`org.apache.http`, `org.jboss.resteasy`; default `warn`, does not follow `LOG_LEVEL`); its raw traffic and headers are always off |
 | `LOG_LEVEL_APP` | log level of the application loggers `at.ourproject.*` (default: `LOG_LEVEL`); `debug` only for troubleshooting |

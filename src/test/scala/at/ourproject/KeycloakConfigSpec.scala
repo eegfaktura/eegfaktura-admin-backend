@@ -28,9 +28,9 @@ class KeycloakConfigSpec extends AnyWordSpecLike with Matchers {
     }
 
     "not ship a default secret in reference.conf" in {
-      val reference = ConfigFactory.parseResources("reference.conf")
+      val reference = ConfigFactory.parseResources("reference.conf").resolve(ConfigResolveOptions.noSystem())
       reference.hasPath("keycloak.url") shouldBe true // the bundled defaults were found
-      reference.resolve(ConfigResolveOptions.noSystem()).hasPath("keycloak.secret") shouldBe false
+      reference.hasPath("keycloak.secret") shouldBe false
     }
   }
 }
