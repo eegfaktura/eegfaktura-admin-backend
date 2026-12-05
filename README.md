@@ -55,12 +55,17 @@ docker run -p 8085:8085 -v ./application.conf:/conf/application.conf \
 
 ## Configuration
 
+The defaults are in `src/main/resources/reference.conf` and always apply. The image starts with
+`-Dconfig.file=/conf/application.conf`; that file only needs the keys it changes (an empty file is enough when the
+environment variables below are set).
+
 Environment variables (names only — never commit secret values):
 
 | Variable | Purpose |
 |---|---|
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | Keycloak server and realm |
 | `KEYCLOAK_AUDIENCE` | expected JWT audience |
+| `KEYCLOAK_AUTHENTICATOR_JWKS_URL` | optional: URL the token keys (JWKS) are fetched from, e.g. inside the cluster; default `<KEYCLOAK_URL>/realms/<KEYCLOAK_REALM>/protocol/openid-connect/certs`. The expected issuer stays `<KEYCLOAK_URL>/realms/<KEYCLOAK_REALM>` |
 | `KEYCLOAK_ADMIN_CLI_AUDIENCE`, `KEYCLOAK_ADMIN_CLI_SECRET` | admin-cli client for realm operations |
 | `REGISTER_SERVICE_HOST_EEG` | gRPC host of `eegfaktura-backend` (EEG registration) |
 | `REGISTER_SERVICE_HOST_PONTON` | gRPC host of `eegfaktura-eda-xp` (Ponton/KEP registration) |
