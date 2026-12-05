@@ -8,6 +8,34 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+### Fixed
+- Security relevant — details not published (tracking 261205-mm1).
+
+### Changed (contract with eegfaktura-admin: roll out the adapted eegfaktura-admin first)
+- **The routes answer with the real HTTP status** (CQ 261205-mm2-3, -6); the bodies keep their fields:
+  - `POST /eeg/register`: a registered EEG answers **201** (was 200). An error answers with the status its body names
+    (was 400 for every error but 409): 400 and 409 as before; **502** when the backend or eda-xp refused a step or
+    could not be called (body `code` was 501 or 502). Body code 510 no longer occurs.
+  - `POST /eeg/ponton`: a refusal answers with the status its body names (was always 200): 400 as before; **502** when
+    eda-xp or the backend refused or could not be called (body `status` was 500 or the backend's status).
+  - `POST /admin/master/update` and `/update/participant`: a refused update answers with the backend's error status,
+    a failed call with 500 (was always 400).
+  - `POST /eeg/account`, `GET /eeg/accounts`: unchanged.
+- **Token check** (CQ 261205-mm2-9): the issuer is now compared exactly (was case-insensitive), as in backend and
+  filestore; `exp` and `iss` are required. Nimbus `DefaultJWTClaimsVerifier` and `JWKSourceBuilder` replace the own
+  checks and the deprecated `RemoteJWKSet`.
+- **Configuration** (CQ 261205-mm2-14): the bundled defaults are `reference.conf` and always apply; the mounted
+  `/conf/application.conf` only needs the keys it changes. A full file as before still works. README: the mechanism
+  and `KEYCLOAK_AUTHENTICATOR_JWKS_URL`.
+- Code quality (CQ 261205-mm2-2, -8, -10, -11, -13, -16, -17, -19): one gRPC update call, one settlement enum, one
+  superuser guard and ask timeout, small Keycloak client duplicates, log settings independent of the JVM locale and the
+  java.util.logging bridge installed once (as in eda-xp), health tests without wall-clock bounds, a shared route test
+  helper, small leftovers (unread `pontonInfo.host`/`port` dropped, unknown fields are ignored as before).
+
+### Removed
+- `GET /eeg/addTenant` and `POST /admin/master/update/eeg` (CQ 261205-mm2-4): no caller in eegfaktura-admin; both
+  answer 404 now.
+
 ## [1.4.0] – 2026-11-29
 
 ### Added
