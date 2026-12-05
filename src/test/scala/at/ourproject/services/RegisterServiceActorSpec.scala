@@ -228,15 +228,15 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
         List(RegisterEegRequest.EEG_LEGAL.keine)
     }
 
-    "report the contact's login as failed and create no user when Keycloak cannot tell whether the user exists" in {
-      val kc = new FakeAccounts(failing = _ => true)
-      val service = testKit.spawn(RegisterService(kc))
+    // that no second account is created on such an error is pinned in KeycloakClientSpec ("pass a Keycloak error on
+    // instead of creating a second account"); this fake fails before anything is created
+    "report the contact's login as failed when Keycloak cannot tell whether the user exists" in {
+      val service = testKit.spawn(RegisterService(new FakeAccounts(failing = _ => true)))
       val probe = testKit.createTestProbe[Command]()
 
       service ! RegisterEeg(eeg(online = false, PontonCommType.NONE), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegistered(201, "", List(AccountResult("tester@test.local", "failed", "keycloak down"))))
-      kc.created.size shouldBe 0
     }
 
     "set up the contact's login with the registered tenant" in {
