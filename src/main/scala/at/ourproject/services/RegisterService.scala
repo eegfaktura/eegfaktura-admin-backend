@@ -154,20 +154,21 @@ object RegisterService {
     else if (EmailPattern.findFirstIn(user.email.trim).isEmpty) Some("E-Mail-Adresse ungültig")
     else None
 
-  def trimmed(user: AccountUser): AccountUser = AccountUser(user.firstname.trim, user.lastname.trim, user.email.trim)
+  /** A login for the account: Keycloak picks the username, the person gets a random password and a mail. */
+  def login(user: AccountUser): User = User(None, user.firstname, user.lastname, user.email, None)
 
-  /** Set up the accounts; a failure becomes a result, not an exception. The groups are read once. */
-  def setupAccounts(keycloakClient: KeycloakClient, tenant: String, users: List[AccountUser], groups: List[String]): List[AccountResult] = {
+  /** Set up the logins; a failure becomes a result, not an exception. The groups are read once. */
+  def setupAccounts(keycloakClient: KeycloakClient, tenant: String, users: List[User], groups: List[String]): List[AccountResult] = {
     lazy val userGroups = keycloakClient.getGroups.filter(g => groups.contains(g.getName))
     users.map(user => setupAccount(keycloakClient, tenant, user, userGroups))
   }
 
-  private def setupAccount(keycloakClient: KeycloakClient, tenant: String, user: AccountUser,
+  private def setupAccount(keycloakClient: KeycloakClient, tenant: String, user: User,
                            userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): AccountResult =
-    invalidAccount(user) match {
+    invalidAccount(AccountUser(user.firstName, user.lastName, user.email)) match {
       case Some(reason) => AccountResult(user.email, AccountStatus.failed.toString, reason)
       case None =>
-        val u = trimmed(user)
+        val u = user.copy(firstName = user.firstName.trim, lastName = user.lastName.trim, email = user.email.trim)
         Try(keycloakClient.ensureAccount(tenant, u, userGroups)) match {
           case Success(status) => AccountResult(u.email, status.toString, "")
           case Failure(e) =>
@@ -176,10 +177,19 @@ object RegisterService {
         }
     }
 
-  /** The accounts of a registration without duplicates (e-mail, case-insensitive); None: the old way, a login for the contact. */
-  def registrationAccounts(eeg: Eeg): Option[List[AccountUser]] =
-    eeg.accounts.filter(_.nonEmpty).map(_.foldLeft(List.empty[AccountUser])((acc, a) =>
-      if (acc.exists(_.email.trim.equalsIgnoreCase(a.email.trim))) acc else acc :+ a))
+  /**
+   * The logins of a registration: the listed accounts without duplicates (e-mail, case-insensitive); without a list
+   * the contact, with the username and password the operator gave (eegfaktura-admin relies on it).
+   */
+  def registrationLogins(eeg: Eeg): List[User] =
+    eeg.accounts.filter(_.nonEmpty) match {
+      case Some(accounts) =>
+        accounts.foldLeft(List.empty[AccountUser])((acc, a) =>
+          if (acc.exists(_.email.trim.equalsIgnoreCase(a.email.trim))) acc else acc :+ a).map(login)
+      case None =>
+        List(User(Option(eeg.user.username).filter(_.nonEmpty), eeg.user.firstname, eeg.user.lastname, eeg.user.email,
+          Option(eeg.user.password).filter(_.nonEmpty)))
+    }
 
   def registerPonton(eeg: Eeg, pontonClient: RegisterPontonServiceClient)(implicit ec: ExecutionContext): Future[Boolean]  = {
     eeg.pontonInfo.pontonCommType match {
@@ -214,13 +224,13 @@ object RegisterService {
             replyTo ! EegRegisterError(400, StaticAllocationRefused)
 
           // checked before the community is registered: afterwards it could get no login
-          case RegisterEeg(eeg, _, replyTo) if registrationAccounts(eeg).isDefined && validTenant(eeg.tenant).isEmpty =>
+          case RegisterEeg(eeg, _, replyTo) if validTenant(eeg.tenant).isEmpty =>
             replyTo ! EegRegisterError(400, "Tenant ungültig")
 
           case RegisterEeg(eeg, groups, replyTo) => {
-            lazy val userExists = keycloakClient.checkUserAlreadyExist(eeg.user.email)
-            // the tenant as the accounts get it: spaces around it must not pass the backend's check
-            val request = RegisterEegRequest(validTenant(eeg.tenant).getOrElse(eeg.tenant), eeg.rcNumber.toUpperCase(), eeg.communityId, eeg.name, eeg.description,
+            // the tenant as the logins get it: spaces around it must not pass the backend's check
+            val tenant = validTenant(eeg.tenant).get
+            val request = RegisterEegRequest(tenant, eeg.rcNumber.toUpperCase(), eeg.communityId, eeg.name, eeg.description,
               eeg.accountInfo.iban, eeg.accountInfo.owner, eeg.accountInfo.sepa,
               (eeg.businessInfo.legal match {
                 case EegLegalType.verein => RegisterEegRequest.EEG_LEGAL.verein
@@ -250,39 +260,10 @@ object RegisterService {
             } yield (eegStatus, pontonReply)).onComplete {
               case Success((EegExistsStatus, _)) =>
                 replyTo ! EegRegisterError(EegExistsStatus, eegAlreadyRegistered(request.tenant, eeg.rcNumber))
-              // With a list of accounts (platform#166) exactly these get a login, the contact only if listed.
-              case Success((_, state)) if state && registrationAccounts(eeg).isDefined =>
-                val accounts = registrationAccounts(eeg).get
-                replyTo ! EegRegistered(201, "", validTenant(eeg.tenant) match {
-                  case Some(tenant) => setupAccounts(keycloakClient, tenant, accounts, groups)
-                  case None => accounts.map(a => AccountResult(a.email, AccountStatus.failed.toString, "Tenant ungültig"))
-                })
+              // With a list of accounts (platform#166) exactly these get a login, without one the contact; all of them
+              // with the community's tenant.
               case Success((_, state)) if state =>
-                try {
-                  log.info(s"Create Keycloak User [exists=${userExists}} - ${eeg.rcNumber}")
-                  if (userExists) {
-                    keycloakClient.getUserId(eeg.user.email) match {
-                      case Success(id) =>
-                        keycloakClient.configureUser(
-                          userId = id, tenant = eeg.rcNumber, userInfo = eeg.user,
-                          userGroups = keycloakClient.getGroups.filter(g => groups.contains(g.getName)))
-                        replyTo ! EegRegistered(201, "")
-                      case _ => replyTo ! EegRegisterError(510, "Error adding tenant to user")
-                    }
-                  } else {
-                    val keyCloakUser = User(Option(eeg.user.username).filter(_.nonEmpty), eeg.user.firstname, eeg.user.lastname, eeg.user.email, Option(eeg.user.password).filter(_.nonEmpty))
-                    val userGroups = keycloakClient.getGroups.filter(g => groups.contains(g.getName))
-                    keycloakClient.createUser(keyCloakUser, eeg.rcNumber, userGroups)
-
-                    log.info(s"Keycloak User created ${!userExists} - ${eeg.rcNumber}")
-                    replyTo ! EegRegistered(201, "")
-                  }
-                } catch {
-                  case e: Exception =>
-                    // not $userExists: when the check itself failed, reading it here throws again and no reply is sent
-                    log.error(s"Creating/Updating Keycloak User failed ${eeg.rcNumber}", e)
-                    replyTo ! EegRegisterError(510, s"Creating Keycloak User failed! ${e.getMessage}")
-                }
+                replyTo ! EegRegistered(201, "", setupAccounts(keycloakClient, tenant, registrationLogins(eeg), groups))
               case Failure(e) =>
                 log.error("Failure Create User", e)
                 replyTo ! EegRegisterError(502, s"Creating Tenant failed! ${e.getMessage}")
@@ -308,7 +289,7 @@ object RegisterService {
             replyTo ! AddAccountResponse(400, AccountResult(user.email, AccountStatus.failed.toString, "EEG fehlt oder ungültig"))
 
           case AddAccount(tenant, user, groups, replyTo) =>
-            val result = setupAccounts(keycloakClient, validTenant(tenant).get, List(user), groups).head
+            val result = setupAccounts(keycloakClient, validTenant(tenant).get, List(login(user)), groups).head
             val status = if (result.status != AccountStatus.failed.toString) 200
               else if (invalidAccount(user).isDefined) 400
               else if (KeycloakClient.Refusals.contains(result.message)) 409 else 500

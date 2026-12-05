@@ -176,8 +176,8 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     }
   }
 
-  "registrationAccounts" should {
-    "drop duplicates, ignoring case and blanks, and keep the contact only if listed" in {
+  "registrationLogins" should {
+    "drop duplicates, ignoring case and blanks, keep the contact only if listed, and take the contact without a list" in {
       val eeg = Eeg("te100002", "te100002", "UNITTEST", "UNIT TEST", "", false,
         AccountInfo(iban = "AT", owner = "T", sepa = false),
         BusinessInfo(legal = EegLegalType.verein, settlementInterval = EegSettlementType.MONTHLY),
@@ -191,9 +191,14 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
           AccountUser("Neben", "Eins", "Neben1@Test.local "),
           AccountUser("Neben", "Zwei", "neben2@test.local"))))
 
-      registrationAccounts(eeg).map(_.map(_.email)) shouldBe Some(List("haupt@test.local", "neben1@test.local", "neben2@test.local"))
-      registrationAccounts(eeg.copy(accounts = None)) shouldBe None
-      registrationAccounts(eeg.copy(accounts = Some(Nil))) shouldBe None
+      registrationLogins(eeg).map(_.email) shouldBe List("haupt@test.local", "neben1@test.local", "neben2@test.local")
+      registrationLogins(eeg).map(_.username).distinct shouldBe List(None) // Keycloak picks the usernames
+      // without a list: the contact, with the username the operator gave and without an empty password
+      val contact = at.ourproject.keycloak.KeycloakClient.User(Some("u"), "Kontakt", "Person", "kontakt@test.local", None)
+      registrationLogins(eeg.copy(accounts = None)) shouldBe List(contact)
+      registrationLogins(eeg.copy(accounts = Some(Nil))) shouldBe List(contact)
+      registrationLogins(eeg.copy(accounts = None, user = eeg.user.copy(username = "", password = "geheim"))) shouldBe
+        List(contact.copy(username = None, password = Some("geheim")))
     }
   }
 

@@ -2,7 +2,6 @@ package at.ourproject.keycloak
 
 import at.ourproject.KeycloakConfig.Configuration
 import at.ourproject.keycloak.KeycloakClient.{AccountView, User, hasTenant}
-import at.ourproject.services.RegisterService.{AccountUser, UserInfo}
 import org.keycloak.OAuth2Constants
 import org.keycloak.admin.client.resource.{RealmResource, UserResource, UsersResource}
 import org.keycloak.admin.client.{CreatedResponseUtil, Keycloak, KeycloakBuilder}
@@ -22,8 +21,6 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
   /** Users with exactly this e-mail; a Keycloak error is thrown, not read as "no user". */
   protected def searchUsersByEmail(email: String): java.util.List[UserRepresentation] =
     usersResource(realmResource(keycloakAdminClient)).searchByEmail(email, true)
-
-  def checkUserAlreadyExist(email: String): Boolean = !searchUsersByEmail(email).isEmpty
 
   /** The id of the user with this e-mail, None if there is none; a Keycloak error is thrown, not read as "no user". */
   def findUserId(email: String): Option[String] = searchUsersByEmail(email).asScala.headOption.map(_.getId)
@@ -49,11 +46,11 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
   def fallbackUsername(firstname: String, lastname: String): String =
     s"$firstname${lastname.take(2)}"
 
-  def createUser(user: User, rcNumber: String, userGroups: List[GroupRepresentation]): Unit = {
+  def createUser(user: User, tenant: String, userGroups: List[GroupRepresentation]): Unit = {
     val realm = realmResource(keycloakAdminClient)
     val users = usersResource(realm)
 
-    log.info(s"Create Keycloak-User for tenant ${rcNumber.toUpperCase()}")
+    log.info(s"Create Keycloak-User for tenant ${tenant.toUpperCase()}")
 
     try {
       val userRepresentation = new UserRepresentation()
@@ -62,7 +59,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
       userRepresentation.setFirstName(user.firstName)
       userRepresentation.setLastName(user.lastName)
       userRepresentation.setEmail(user.email)
-      userRepresentation.setAttributes(Map("tenant" -> List(KeycloakClient.tenantAttribute(List(rcNumber.toUpperCase()))).asJava).asJava)
+      userRepresentation.setAttributes(Map("tenant" -> List(KeycloakClient.tenantAttribute(List(tenant.toUpperCase()))).asJava).asJava)
 
       // The e-mail is checked before; a conflict here is a username another person already has
       // (same name prefix): try the next candidate. A username given by the operator is used as it is.
@@ -133,10 +130,10 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
    *
    * @param userId Keycloak UserId to be configured
    * @param tenant User should be part of the tenant
-   * @param userInfo User Credentials
+   * @param userInfo The person; only the names are used, for an account without them
    * @param userGroups Expected User Groups to be assigned
    */
-  def configureUser(userId: String, tenant: String, userInfo: UserInfo, userGroups: List[GroupRepresentation]): Unit = {
+  def configureUser(userId: String, tenant: String, userInfo: User, userGroups: List[GroupRepresentation]): Unit = {
     val realm = realmResource(keycloakAdminClient)
     val users = usersResource(realm)
 
@@ -164,19 +161,19 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
 
         val firstName = user.getFirstName
         if (firstName == null || firstName.isEmpty) {
-          user.setFirstName(userInfo.firstname)
+          user.setFirstName(userInfo.firstName)
           log.debug("Update User Firstname")
         }
 
         val lastName = user.getLastName
         if (lastName == null || lastName.isEmpty) {
-          user.setLastName(userInfo.lastname)
+          user.setLastName(userInfo.lastName)
           log.debug("Update User Lastname")
         }
 
         val userName = user.getUsername
         if (userName == null || userName.isEmpty) {
-          user.setUsername(fallbackUsername(userInfo.firstname, userInfo.lastname))
+          user.setUsername(fallbackUsername(userInfo.firstName, userInfo.lastName))
           log.debug("Update User Username")
         }
 
@@ -210,15 +207,16 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
 
   /**
    * Give a person access to a community: a new account (random temporary password and a mail to set
-   * their own) or, if the e-mail is known, the existing account gets the community and the groups.
+   * their own, unless the user brings a password) or, if the e-mail is known, the existing account gets the community
+   * and the groups.
    */
-  def ensureAccount(tenant: String, user: AccountUser, userGroups: List[GroupRepresentation]): AccountStatus.Value =
+  def ensureAccount(tenant: String, user: User, userGroups: List[GroupRepresentation]): AccountStatus.Value =
     findUserId(user.email) match {
       case Some(id) =>
-        configureUser(id, tenant, UserInfo("", "", user.firstname, user.lastname, user.email), userGroups)
+        configureUser(id, tenant, user, userGroups)
         AccountStatus.linked
       case None =>
-        createUser(User(None, user.firstname, user.lastname, user.email, None), tenant, userGroups)
+        createUser(user, tenant, userGroups)
         AccountStatus.created
     }
 
