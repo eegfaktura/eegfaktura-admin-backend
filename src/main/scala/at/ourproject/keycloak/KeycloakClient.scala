@@ -11,7 +11,7 @@ import org.slf4j.{Logger, LoggerFactory}
 import java.util.Locale
 import scala.util.control.NonFatal
 
-class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) {
+class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends KeycloakAccounts {
   private def realm: RealmResource = keycloakAdminClient.realm(realmName)
   private def users: UsersResource = realm.users()
 
