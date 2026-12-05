@@ -318,7 +318,8 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
       line.get("error.type") shouldBe "java.lang.IllegalStateException"
     }
 
-    "be on the warn line of a refused token" in LogCapture("ROOT") { all =>
+    // no JWKS behind the URL: the token cannot be checked, which is an error line apart from a refused token
+    "be on the error line of a token whose keys cannot be fetched" in LogCapture("ROOT") { all =>
       def part(json: String) = Base64.getUrlEncoder.withoutPadding.encodeToString(json.getBytes(StandardCharsets.UTF_8))
       val token = s"""${part("""{"alg":"RS256","kid":"k1"}""")}.${part("""{"iss":"i"}""")}.${part("sig")}"""
       val refusing = new KeycloakJwtAuthenticator("http://127.0.0.1:1/certs", "i", "a")
@@ -330,7 +331,9 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
         .flatMap(r => r.entity.discardBytes().future.map(_ => r)), 20.seconds)
 
       response.status.intValue shouldBe 401
-      lines(all, "while validating token").flatMap(_.get("request.id")) should contain("req-token")
+      val line = lines(all, "Token keys could not be fetched").find(_.get("request.id").contains("req-token"))
+      line should not be empty
+      line.get("log.level") shouldBe "error"
     }
   }
 }

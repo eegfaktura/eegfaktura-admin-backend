@@ -4,7 +4,7 @@ import org.apache.pekko.http.scaladsl.server.Directive1
 import org.apache.pekko.http.scaladsl.server.Directives._
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import at.ourproject.logging.{AccessLog, LogContext}
-import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.{JWSAlgorithm, KeySourceException}
 import com.nimbusds.jose.jwk.source.{JWKSource, JWKSourceBuilder}
 import com.nimbusds.jose.proc.{JWSVerificationKeySelector, SecurityContext}
 import com.nimbusds.jwt.proc.{DefaultJWTClaimsVerifier, DefaultJWTProcessor}
@@ -73,8 +73,12 @@ class KeycloakJwtAuthenticator(jwksUrl: String, expectedIssuer: String, expected
       log.debug("Token validated successfully (kid={})", kid)
       claims
     } catch {
+      // the keys could not be fetched: no verdict on the token, Keycloak or the JWKS URL is the problem
+      case e: KeySourceException =>
+        log.error("Token keys could not be fetched (kid={}): {}", kid, e.toString)
+        throw e
       case e: Exception =>
-        log.warn("Token refused while validating token (kid={}): {}", kid, e.toString)
+        log.warn("Token refused (kid={}): {}", kid, e.toString)
         throw e
     }
   }(LogContext.inherited(ec))
