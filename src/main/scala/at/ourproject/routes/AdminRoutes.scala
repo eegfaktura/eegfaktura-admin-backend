@@ -34,7 +34,7 @@ object UpdateClassEnum extends Enumeration {
 case class UpdateMessage(updateClass: UpdateClassEnum, tenant: String, participantId: Option[String], meteringPoint: Option[String], value: Map[String, String])
 
 class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[AuthenticatedUser]], admin: ActorRef[AdminService.Command]) (implicit val system: ActorSystem[_], val ex: ExecutionContext) extends Router {
-  private implicit val timeout: Timeout = Timeout.create(system.settings.config.getDuration("app.routes.ask-timeout"))
+  private implicit val timeout: Timeout = Router.askTimeout(system)
   implicit val scheduler: Scheduler = system.scheduler
 
   import at.ourproject.json.JsonFormater._
@@ -66,15 +66,13 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
 
   private val adminRoutes = concat(
     pathPrefix("admin") {
-      KeycloakJwtAuthenticator.authenticated(akkaAuthenticator) { user: AuthenticatedUser =>
-        RoleDirectives.requireSuperuser(user) {
+      RoleDirectives.superuserOnly(akkaAuthenticator) {
         AccessLog.path("master", "update") {
           update(m => found(daos.meteringRepository.getMeteringPoint(m.tenant, m.participantId.getOrElse(""), m.meteringPoint.getOrElse(""))))
         } ~
         AccessLog.path("master", "update", "participant") {
           update(m => found(daos.participantRepository.getById(m.participantId.getOrElse(""))))
         }
-              }
       }
     }
   )

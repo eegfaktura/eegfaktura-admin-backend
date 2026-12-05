@@ -3,7 +3,9 @@ package at.ourproject.routes
 import org.apache.pekko.http.scaladsl.model.{ContentTypes, HttpEntity, HttpResponse, StatusCodes}
 import org.apache.pekko.http.scaladsl.server.Directives._
 import org.apache.pekko.http.scaladsl.server.{Directive, Directive0}
+import org.apache.pekko.http.scaladsl.server.directives.Credentials
 
+import scala.concurrent.Future
 import scala.jdk.CollectionConverters._
 
 /**
@@ -36,6 +38,10 @@ object RoleDirectives {
         }
       case _ => false
     }
+
+  /** The guard of every protected route of this service: a valid token with the realm role `superuser`. */
+  def superuserOnly(authenticator: Credentials => Future[Option[AuthenticatedUser]]): Directive0 =
+    KeycloakJwtAuthenticator.authenticated(authenticator).flatMap(requireSuperuser)
 
   /**
    * Laesst nur Token mit der Realm-Rolle `superuser` durch. Antwortet sonst mit 403 und
