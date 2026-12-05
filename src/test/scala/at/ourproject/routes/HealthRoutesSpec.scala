@@ -13,9 +13,9 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
 
 import java.io.{DataInputStream, DataOutputStream}
-import java.net.{InetAddress, ServerSocket, Socket}
+import java.net.{InetAddress, ServerSocket, Socket, SocketTimeoutException}
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.TimeoutException
+import java.util.concurrent.{CountDownLatch, LinkedBlockingQueue, TimeUnit, TimeoutException}
 import java.util.concurrent.atomic.{AtomicInteger, AtomicLong}
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.duration.{Duration, DurationInt}
@@ -77,6 +77,8 @@ class HealthRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
   private def pingProperties(port: Int) = ConfigFactory.parseString(
     s"""serverName = "127.0.0.1", portNumber = "$port", databaseName = "none", user = "none", password = "none"""")
 
+  private def causes(t: Throwable): List[Throwable] = Iterator.iterate(t)(_.getCause).takeWhile(_ != null).toList
+
   private def elapsedMillis[T](f: => T): (Try[T], Long) = {
     val start = System.nanoTime
     val result = Try(f)
@@ -124,13 +126,17 @@ class HealthRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
 
     "run one check for concurrent callers and share its result" in {
       val checks = new AtomicInteger()
-      val routes = new HealthRoutes(() => {
-        checks.incrementAndGet()
-        org.apache.pekko.pattern.after(300.millis)(Future.successful(1))
-      })
-      val port = bind(routes.route)
-      val answers = Await.result(Future.sequence((1 to 5).map(_ => request(port, "/readyz"))), 10.seconds)
-      answers.map(_._1.status).distinct shouldBe Seq(StatusCodes.OK)
+      val result = Promise[Int]()
+      val routes = new HealthRoutes(() => { checks.incrementAndGet(); result.future }, timeout = 10.seconds)
+      // counts the calls that have asked for the check; the check answers only after all four have (four: the client's
+      // connection pool holds four connections per host, a fifth call would wait for the first answer)
+      val asked = new CountDownLatch(4)
+      val counted: Route = ctx => { val r = routes.route(ctx); asked.countDown(); r }
+      val port = bind(counted)
+      val answers = Future.sequence((1 to 4).map(_ => request(port, "/readyz")))
+      asked.await(10, TimeUnit.SECONDS) shouldBe true
+      result.success(1)
+      Await.result(answers, 10.seconds).map(_._1.status).distinct shouldBe Seq(StatusCodes.OK)
       checks.get shouldBe 1
     }
 
@@ -183,10 +189,12 @@ class HealthRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
   "the Postgres ping" should {
     "fail fast by itself when the server closes the connection" in {
       val port = tcpServer(_.close())
-      val (result, millis) = elapsedMillis(Await.result(HealthRoutes.postgresPing(pingProperties(port))(), 10.seconds))
+      val result = Try(Await.result(HealthRoutes.postgresPing(pingProperties(port))(), 10.seconds))
       result.isFailure shouldBe true
       result.failed.get should not be a[TimeoutException]
-      millis should be < 1000L
+      // ended by the closed connection, not by one of the driver's timeouts (login or socket timeout)
+      causes(result.failed.get).exists(_.isInstanceOf[java.io.EOFException]) shouldBe true
+      causes(result.failed.get).collect { case t: SocketTimeoutException => t } shouldBe empty
 
       val (response, body) = call(new HealthRoutes(HealthRoutes.postgresPing(pingProperties(port))).route, "/readyz")
       response.status shouldBe StatusCodes.ServiceUnavailable
@@ -206,14 +214,20 @@ class HealthRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
     }
 
     "fail at once while the previous ping still runs, instead of queueing behind it" in {
-      val port = tcpServer(_ => ()) // accepts and stays silent
+      val accepted = new LinkedBlockingQueue[Socket]()
+      val port = tcpServer(accepted.put) // accepts and stays silent until the test closes the connection
+      def hangUp(): Unit = Option(accepted.poll(10, TimeUnit.SECONDS)).getOrElse(fail("the ping did not connect")).close()
       val ping = HealthRoutes.postgresPing(pingProperties(port))
       val first = ping()
-      val (second, millis) = elapsedMillis(Await.result(ping(), 10.seconds))
-      second.failed.get shouldBe a[HealthRoutes.PingStillRunning]
-      millis should be < 200L
-      Try(Await.result(first, 15.seconds)).isFailure shouldBe true
-      ping().isCompleted shouldBe false // the guard is released after the first ping ends
+      val second = ping()
+      second.isCompleted shouldBe true // failed at once, not queued
+      second.value.get.failed.get shouldBe a[HealthRoutes.PingStillRunning]
+      hangUp() // ends the first ping by the closed connection instead of the driver's timeouts
+      Try(Await.result(first, 10.seconds)).isFailure shouldBe true
+      val third = ping()
+      third.isCompleted shouldBe false // the guard is released after the first ping ends
+      hangUp()
+      Try(Await.result(third, 10.seconds)).isFailure shouldBe true
     }
 
     "skip a connection property the driver does not know instead of failing" in {
