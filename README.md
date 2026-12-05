@@ -49,9 +49,15 @@ Docker (image built via the native packager):
 
 ```bash
 sbt Docker/publishLocal
-docker run -p 8085:8085 -v ./application.conf:/conf/application.conf \
-  <image> -Dconfig.file=/conf/application.conf
+docker run --rm -p 8085:8085 -v "$(pwd)/application.conf:/conf/application.conf" \
+  -e KEYCLOAK_URL=... -e KEYCLOAK_REALM=... -e KEYCLOAK_AUDIENCE=... -e KEYCLOAK_ADMIN_CLI_SECRET=... \
+  -e DATABASE_USER=... -e DATABASE_PASSWORD=... \
+  ghcr.io/vfeeg-development/eeg-registration-backend:0.2.10-SNAPSHOT
 ```
+
+The image starts with `-Dconfig.file=/conf/application.conf` itself (its `CMD`): do not add arguments after the image
+name, they replace that command and the container does not start. The mounted file must exist (an empty one is
+enough); the variables above are the ones the service needs to start (see Configuration).
 
 ## Configuration
 
