@@ -237,8 +237,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       created.get shouldBe false
     }
 
-    // 261205-mm1: the contact's login gets the community's tenant, also where it differs from the RC number (GEA)
-    "give the contact's login the community's tenant, not the RC number" in {
+    "set up the contact's login with the registered tenant" in {
       val kc = new NewUserKeycloak
       val service = testKit.spawn(RegisterService(kc))
       val probe = testKit.createTestProbe[Command]()

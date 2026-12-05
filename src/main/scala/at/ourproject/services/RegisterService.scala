@@ -91,7 +91,7 @@ object RegisterService {
 
   case class RegisterEeg(eeg: Eeg, groups: List[String], replyTo: ActorRef[Command]) extends Command
 
-  /** accounts: the result per account of the registration's list (empty without a list). */
+  /** accounts: the result per login: per account of the registration's list, without a list the contact's. */
   case class EegRegistered(code: Int, message: String, accounts: List[AccountResult] = Nil) extends ResponseCommand
   case class EegRegisterError(code: Int, message: String) extends ResponseCommand
 
