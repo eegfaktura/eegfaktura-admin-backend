@@ -28,8 +28,6 @@ object RoleDirectives {
 
   val SuperuserRole = "superuser"
 
-  def hasRealmRole(user: AuthenticatedUser, role: String): Boolean = user.realmRoles.contains(role)
-
   /** The guard of every protected route of this service: a valid token with the realm role `superuser`. */
   def superuserOnly(authenticator: Credentials => Future[Option[AuthenticatedUser]]): Directive0 =
     KeycloakJwtAuthenticator.authenticated(authenticator).flatMap(requireSuperuser)
@@ -41,7 +39,7 @@ object RoleDirectives {
    */
   def requireSuperuser(user: AuthenticatedUser): Directive0 =
     Directive { inner =>
-      if (hasRealmRole(user, SuperuserRole)) inner(())
+      if (user.realmRoles.contains(SuperuserRole)) inner(())
       else
         complete(
           HttpResponse(
