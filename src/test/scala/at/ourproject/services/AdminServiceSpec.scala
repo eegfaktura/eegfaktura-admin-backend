@@ -23,7 +23,8 @@ class AdminServiceSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
 
   private object AdminStub extends AdminEegService {
     @volatile var reply: () => Future[UpdateEegReply] = () => Future.successful(UpdateEegReply(status = 200))
-    override def updateValue(in: UpdateEegRequest): Future[UpdateEegReply] = reply()
+    val requests = new java.util.concurrent.ConcurrentLinkedQueue[UpdateEegRequest]()
+    override def updateValue(in: UpdateEegRequest): Future[UpdateEegReply] = { requests.add(in); reply() }
   }
 
   private val port = Await.result(Http().newServerAt("127.0.0.1", 0).bind(AdminEegServiceHandler(AdminStub)), 10.seconds)
@@ -66,6 +67,28 @@ class AdminServiceSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
         service ! MessageUpdate(update(c), probe.ref)
         probe.expectMessage(10.seconds, MessageUpdateFail(502, "update refused"))
       }
+    }
+
+    "send each update class with its gRPC class, the participant only below EEG, the metering point only below a participant" in {
+      val service = testKit.spawn(AdminService())
+      val probe = testKit.createTestProbe[Command]()
+      AdminStub.reply = () => Future.successful(UpdateEegReply(status = 200))
+      AdminStub.requests.clear()
+
+      UpdateClassEnum.values.toList.foreach { c =>
+        service ! MessageUpdate(update(c), probe.ref)
+        probe.expectMessage(10.seconds, MessageUpdateOk)
+      }
+
+      val participant = Some("participant-id")
+      val meter = Some("AT0030000000000000000000000000001")
+      AdminStub.requests.toArray(Array.empty[UpdateEegRequest]).toList
+        .map(r => (r.updateClass.name, r.tenant, r.participantId, r.meteringPoint, r.value)) shouldBe List(
+        ("PROCESSSTATUS", "TE100002", participant, meter, Map("processState" -> "ACTIVE")),
+        ("INACTIVESINCE", "TE100002", participant, meter, Map("processState" -> "ACTIVE")),
+        ("ACTIVESINCE", "TE100002", participant, meter, Map("processState" -> "ACTIVE")),
+        ("PARTICIPANT", "TE100002", participant, None, Map("processState" -> "ACTIVE")),
+        ("EEG", "TE100002", None, None, Map("processState" -> "ACTIVE")))
     }
 
     "reply MessageUpdateFail 500 when the gRPC call fails" in {
