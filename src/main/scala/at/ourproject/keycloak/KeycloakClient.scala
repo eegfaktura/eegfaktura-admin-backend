@@ -9,6 +9,7 @@ import org.keycloak.representations.idm.{CredentialRepresentation, GroupRepresen
 import org.slf4j.{Logger, LoggerFactory}
 
 import java.util.Locale
+import scala.util.control.NonFatal
 
 class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
   private def realm: RealmResource = keycloakAdminClient.realm(config.auth.realm)
@@ -93,17 +94,20 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
     }
   }
 
+  /** The values of the tenant attribute, none if there is none. */
+  private def tenantValues(user: UserRepresentation): List[String] =
+    Option(user.getAttributes).flatMap(a => Option(a.get("tenant"))).map(_.asScala.toList).getOrElse(Nil)
+
   /**
-   * Add appropriate tenant configuration to the user resource.
+   * Add appropriate tenant configuration to the user representation.
    *
-   * @param user User resource which will be changed
+   * @param user User representation which will be changed
    * @param tenant       Tenant to be added
    */
-  private def addTenantToUserResource(user: UserRepresentation, tenant: String): UserRepresentation = {
+  private def withTenantAttribute(user: UserRepresentation, tenant: String): UserRepresentation = {
     // keep the other attributes and the tenants the user already has, whatever form they are stored in
     val attributes = Option(user.getAttributes).getOrElse(new java.util.HashMap[String, java.util.List[String]]())
-    val values = Option(attributes.get("tenant")).map(_.asScala.toList).getOrElse(Nil)
-    attributes.put("tenant", new java.util.ArrayList[String](KeycloakClient.withTenant(values, tenant).asJava))
+    attributes.put("tenant", new java.util.ArrayList[String](KeycloakClient.withTenant(tenantValues(user), tenant).asJava))
     user.setAttributes(attributes)
     user
   }
@@ -133,32 +137,30 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
       // EEG_ADMIN would silently become admin there too (e.g. a member login). Decided 21.10.2026: refuse. Other
       // groups are added (EEG_OWNER grants nothing today).
       val current = userResource.groups().asScala.map(_.getName).toSet
-      val existingTenants = KeycloakClient.tenantsOf(
-        Option(user.getAttributes).flatMap(a => Option(a.get("tenant"))).map(_.asScala.toList).getOrElse(Nil))
+      val existingTenants = KeycloakClient.tenantsOf(tenantValues(user))
       if (existingTenants.nonEmpty && userGroups.exists(g => KeycloakClient.RightsGroups.contains(g.getName) && !current.contains(g.getName)))
         throw new IllegalStateException(KeycloakClient.LessRights)
 
-      val firstName = user.getFirstName
-      if (firstName == null || firstName.isEmpty) {
+      def missing(value: String): Boolean = value == null || value.isEmpty
+
+      if (missing(user.getFirstName)) {
         user.setFirstName(userInfo.firstName)
         log.debug("Update User Firstname")
       }
 
-      val lastName = user.getLastName
-      if (lastName == null || lastName.isEmpty) {
+      if (missing(user.getLastName)) {
         user.setLastName(userInfo.lastName)
         log.debug("Update User Lastname")
       }
 
-      val userName = user.getUsername
-      if (userName == null || userName.isEmpty) {
+      if (missing(user.getUsername)) {
         user.setUsername(fallbackUsername(userInfo.firstName, userInfo.lastName))
         log.debug("Update User Username")
       }
 
       // Before the password: update() with this representation would drop the required action UPDATE_PASSWORD
       // that resetPassword adds.
-      userResource.update(addTenantToUserResource(user, tenant.toUpperCase(Locale.ROOT)))
+      userResource.update(withTenantAttribute(user, tenant.toUpperCase(Locale.ROOT)))
 
       val groups = userResource.groups()
       userGroups.foreach(g => if (!groups.contains(g)) userResource.joinGroup(g.getId))
@@ -173,11 +175,11 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
           sendUpdatePasswordMail(userResource)
         }
       } catch {
-        case e: Throwable => log.warn("Could not read the credentials of the user, left unchanged", e)
+        case NonFatal(e) => log.warn("Could not read the credentials of the user, left unchanged", e)
       }
     } catch {
       case e: IllegalStateException => throw e
-      case e: Throwable =>
+      case NonFatal(e) =>
         log.error("Configuring the Keycloak user failed", e)
         throw new RuntimeException(s"Cannot configure user: ${e.getMessage}", e)
     }
@@ -209,7 +211,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
     }
 
     page(0)
-      .filter(u => Option(u.getAttributes).flatMap(a => Option(a.get("tenant"))).exists(v => hasTenant(v.asScala.toList, tenant)))
+      .filter(u => hasTenant(tenantValues(u), tenant))
       .map(u => AccountView(
         username = u.getUsername,
         firstname = Option(u.getFirstName).getOrElse(""),
@@ -229,7 +231,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
     try {
       userResource.executeActionsEmail(List("UPDATE_PASSWORD").asJava)
     } catch {
-      case e: Throwable => log.warn("Could not send the set-password mail to the user", e)
+      case NonFatal(e) => log.warn("Could not send the set-password mail to the user", e)
     }
   }
 
@@ -254,7 +256,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
     try {
       realm.groups().groups().asScala.toList
     } catch {
-      case e: Throwable => throw new RuntimeException(e)
+      case NonFatal(e) => throw new RuntimeException(e)
     }
   }
 }
