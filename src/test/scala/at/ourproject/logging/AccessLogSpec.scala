@@ -2,7 +2,7 @@ package at.ourproject.logging
 
 import at.ourproject.routes.{AdminRoutes, AuthenticatedUser, EegRoutes, HealthRoutes, KeycloakJwtAuthenticator, RegistrationRoutes}
 import at.ourproject.services.{AdminService, RegisterService}
-import at.ourproject.testsupport.LogCapture
+import at.ourproject.testsupport.{LogCapture, RouteCalls}
 import ch.qos.logback.classic.spi.ILoggingEvent
 import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
 import com.typesafe.config.ConfigFactory
@@ -255,10 +255,6 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
   private def lines(all: LogCapture, message: String): List[Map[String, Any]] =
     all.events.filter(_.getFormattedMessage.contains(message)).map(encoder.fieldsOf(_).toMap)
 
-  private val requestUser = AuthenticatedUser("4711", None,
-    Map("realm_access" -> Map[String, Any]("roles" -> List("superuser").asJava).asJava))
-  private val anyToken: Credentials => Future[Option[AuthenticatedUser]] = _ => Future.successful(Some(requestUser))
-
   private val messageFields = Promise[Map[String, String]]()
   private val requestNode = testKit.spawn(Behaviors.receiveMessage[RegisterService.Command] {
     case m @ RegisterService.PontonRegister(_, _, _, replyTo) =>
@@ -277,8 +273,8 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
 
   private lazy val requestPort = {
     val routes = AccessLog.accessLog(
-      new RegistrationRoutes(anyToken, requestNode).route ~
-        new AdminRoutes(null, anyToken, failingAdmin).route ~
+      new RegistrationRoutes(RouteCalls.superuser, requestNode).route ~
+        new AdminRoutes(null, RouteCalls.superuser, failingAdmin).route ~
         path("boom") { AccessLog.tenant("rc100200") { complete(Future.failed[String](new IllegalStateException("kaboom"))) } })
     Await.result(Http().newServerAt("127.0.0.1", 0).bind(routes), 10.seconds).localAddress.getPort
   }
