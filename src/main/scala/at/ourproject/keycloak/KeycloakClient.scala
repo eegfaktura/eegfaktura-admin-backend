@@ -8,8 +8,6 @@ import org.keycloak.admin.client.{CreatedResponseUtil, Keycloak, KeycloakBuilder
 import org.keycloak.representations.idm.{CredentialRepresentation, GroupRepresentation, UserRepresentation}
 import org.slf4j.{Logger, LoggerFactory}
 
-import scala.util.Try
-
 class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
   private def realmResource(client: Keycloak): RealmResource = client.realm(config.auth.realm)
   private def usersResource(realm: RealmResource): UsersResource = realm.users()
@@ -100,14 +98,6 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
     } catch {
       case e: Exception => throw new RuntimeException(s"Cannot create User: ${e.getMessage}", e)
     }
-  }
-
-  def addTenantToUser(userId: String, tenant: String): Unit = {
-    val realm = realmResource(keycloakAdminClient)
-    val users = usersResource(realm)
-
-    val userResource = users.get(userId)
-    userResource.update(addTenantToUserResource(userResource.toRepresentation, tenant.toUpperCase()))
   }
 
   /**
@@ -281,10 +271,6 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
       case e: Throwable => throw new RuntimeException(e)
     }
   }
-
-  /** Any failure, also "no user", is a Failure: for the callers that answer both the same way. */
-  def getUserId(email: String): Try[String] =
-    Try(findUserId(email).getOrElse(throw new NoSuchElementException("No valid user found")))
 }
 
 

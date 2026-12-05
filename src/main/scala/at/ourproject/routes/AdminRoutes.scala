@@ -87,24 +87,6 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
               }
             }
           }
-        } ~
-        AccessLog.path("master", "update", "eeg") {
-          pathEndOrSingleSlash {
-            post {
-              AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
-                val processFuture: Future[AdminService.Command] = admin.ask(
-                  ref => AdminService.MessageUpdate(updateMsg, ref)
-                )(timeout, scheduler).mapTo[AdminService.Command]
-                onSuccess(processFuture) {
-                  case AdminService.MessageUpdateOk =>
-                    complete(daos.eegRepository.getByTenant(updateMsg.tenant))
-                  case AdminService.MessageUpdateFail(_, reason, cause) =>
-                    log.error("Message Update Failed - {}", reason, cause.orNull)
-                    complete(StatusCodes.BadRequest)
-                }
-              }
-            }
-          }
         }
               }
       }

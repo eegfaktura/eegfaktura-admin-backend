@@ -19,7 +19,6 @@ import org.scalatest.wordspec.AnyWordSpecLike
 import java.util.concurrent.ConcurrentLinkedQueue
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.{Await, Future}
-import scala.util.{Success, Try}
 
 class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll {
 
@@ -76,11 +75,6 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
   }
 
   private val RequestFields = Map("request.id" -> "req-1", "tenant.id" -> "TE100002")
-
-  private def keycloak(addTenant: () => Unit): KeycloakClient = new KeycloakClient(null, null) {
-    override def getUserId(email: String): Try[String] = Success("user-id")
-    override def addTenantToUser(userId: String, tenant: String): Unit = addTenant()
-  }
 
   private def pontonRegister(probe: TestProbe[Command]): PontonRegister =
     PontonRegister("TE100002", "te100002",
@@ -347,7 +341,6 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       private def unexpected = throw new AssertionError("no Keycloak call expected")
       override protected def searchUsersByEmail(email: String): java.util.List[org.keycloak.representations.idm.UserRepresentation] =
         unexpected
-      override def getUserId(email: String): Try[String] = unexpected
       override def getGroups: List[org.keycloak.representations.idm.GroupRepresentation] = unexpected
       override def createUser(user: KeycloakClient.User, tenant: String,
                               userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit = unexpected
@@ -503,63 +496,37 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     }
   }
 
-  "AddTenantToUser" should {
-    "reply 200 when Keycloak succeeds" in {
-      val service = testKit.spawn(RegisterService(keycloak(() => ())))
-      val probe = testKit.createTestProbe[Command]()
-
-      service ! AddTenantToUser("TE100002", "user@test.local", probe.ref)
-      probe.expectMessage(10.seconds, AddTenantToUserResponse(200))
-    }
-
-    "reply with an error and keep serving when Keycloak fails" in {
-      val service = testKit.spawn(RegisterService(keycloak(() => throw new RuntimeException("keycloak down"))))
-      val probe = testKit.createTestProbe[Command]()
-
-      service ! AddTenantToUser("TE100002", "user@test.local", probe.ref)
-      probe.expectMessage(10.seconds, AddTenantToUserResponse(500))
-
-      // the actor is still alive and answers the next request
-      service ! AddTenantToUser("TE100002", "user@test.local", probe.ref)
-      probe.expectMessage(10.seconds, AddTenantToUserResponse(500))
-    }
-  }
-
   "RegisterService" should {
     "keep running after an exception escapes a message" in {
-      // getUserId is called in the message handler itself; the first call throws out of it
-      val calls = new java.util.concurrent.atomic.AtomicInteger(0)
-      val throwingKeycloak = new KeycloakClient(null, null) {
-        override def getUserId(email: String): Try[String] =
-          if (calls.getAndIncrement() == 0) throw new RuntimeException("unexpected") else Success("user-id")
-        override def addTenantToUser(userId: String, tenant: String): Unit = ()
-      }
-      val service = testKit.spawn(RegisterService(throwingKeycloak))
+      AdminStub.reply = () => Future.successful(UpdateEegReply(status = 201))
+      val service = testKit.spawn(RegisterService(null))
       val probe = testKit.createTestProbe[Command]()
+      def ponton(rcNumber: String) =
+        PontonRegister("TE100002", rcNumber, PontonInfo("te100002", "secret", "eda.test", None, None, PontonCommType.KEP), probe.ref)
 
-      // the message, because error lines of other tests carry their RuntimeException too
-      LoggingTestKit.error[RuntimeException].withMessageContains("unexpected").expect {
-        service ! AddTenantToUser("TE100002", "user@test.local", probe.ref)
+      // the RC number is upper-cased in the message handler itself: without one the handler throws
+      LoggingTestKit.error[NullPointerException].expect {
+        service ! ponton(null)
       }(testKit.system)
       probe.expectNoMessage(500.millis)
 
-      service ! AddTenantToUser("TE100002", "user@test.local", probe.ref)
-      probe.expectMessage(10.seconds, AddTenantToUserResponse(200))
+      service ! ponton("te100002")
+      probe.expectMessage(10.seconds, PontonRegisterResponse(200, "registered"))
     }
   }
 
   "the error lines" should {
-    "carry the exception and no Keycloak user id" in {
-      val service = testKit.spawn(RegisterService(keycloak(() => throw new IllegalStateException("keycloak down"))))
+    "carry the exception, but not its text in the message" in {
+      val service = testKit.spawn(RegisterService(new AccountKeycloak(existing = Set.empty)))
       val probe = testKit.createTestProbe[Command]()
 
-      LoggingTestKit.error[IllegalStateException]
-        .withMessageContains("Adding tenant TE100002")
-        .withCustom(event => !event.message.contains("user-id") && !event.message.contains("keycloak down"))
+      LoggingTestKit.error[RuntimeException]
+        .withMessageContains("Listing the accounts of tenant BROKEN")
+        .withCustom(event => !event.message.contains("keycloak down"))
         .expect {
-          service ! AddTenantToUser("TE100002", "user@test.local", probe.ref)
+          service ! ListAccounts("BROKEN", probe.ref)
         }(testKit.system)
-      probe.expectMessage(10.seconds, AddTenantToUserResponse(500))
+      probe.expectMessageType[ListAccountsResponse](10.seconds).status shouldBe 500
     }
 
     "carry the exception of a failed Keycloak step of a registration" in {
@@ -575,11 +542,11 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     }
 
     "keep the fields of the request the message was created in, in the actor" in {
-      val service = testKit.spawn(RegisterService(keycloak(() => throw new IllegalStateException("keycloak down"))))
+      val service = testKit.spawn(RegisterService(new AccountKeycloak(existing = Set.empty)))
       val probe = testKit.createTestProbe[Command]()
 
-      LoggingTestKit.error[IllegalStateException].withMdc(RequestFields).expect {
-        service ! LogContext.scoped(RequestFields)(AddTenantToUser("TE100002", "user@test.local", probe.ref))
+      LoggingTestKit.error[RuntimeException].withMdc(RequestFields).expect {
+        service ! LogContext.scoped(RequestFields)(ListAccounts("BROKEN", probe.ref))
       }(testKit.system)
     }
 

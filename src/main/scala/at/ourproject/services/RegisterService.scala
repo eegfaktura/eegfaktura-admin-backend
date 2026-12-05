@@ -102,9 +102,6 @@ object RegisterService {
   case class EegRegistered(code: Int, message: String, accounts: List[AccountResult] = Nil) extends ResponseCommand
   case class EegRegisterError(code: Int, message: String) extends ResponseCommand
 
-  case class AddTenantToUser(tenant: String, user: String, replyTo: ActorRef[Command]) extends Command
-  case class AddTenantToUserResponse(status: Int) extends Command
-
   case class AddAccount(tenant: String, user: AccountUser, groups: List[String], replyTo: ActorRef[Command]) extends Command
   case class AddAccountResponse(status: Int, result: AccountResult) extends Command
 
@@ -272,18 +269,6 @@ object RegisterService {
                 replyTo ! EegRegisterError(501, "Creating Tenant failed!")
             }(LogContext.inherited(ec))
           }
-
-          case AddTenantToUser(tenant, email, replyTo) =>
-            keycloakClient.getUserId(email) match {
-              case Success(id) =>
-                Try(keycloakClient.addTenantToUser(id, tenant)) match {
-                  case Success(_) => replyTo ! AddTenantToUserResponse(200)
-                  case Failure(e) =>
-                    context.log.error(s"Adding tenant ${tenant.toUpperCase()} to a user failed", e)
-                    replyTo ! AddTenantToUserResponse(500)
-                }
-              case _ => replyTo ! AddTenantToUserResponse(500)
-            }
 
           case AddAccount(tenant, user, _, replyTo) if validTenant(tenant).isEmpty =>
             replyTo ! AddAccountResponse(400, AccountResult(user.email, AccountStatus.failed.toString, "EEG fehlt oder ungültig"))

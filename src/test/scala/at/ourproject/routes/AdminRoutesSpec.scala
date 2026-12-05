@@ -98,4 +98,11 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
       post(daos(None, None), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.NotFound
     }
   }
+
+  "POST /admin/master/update/eeg" should {
+    "no longer exist" in {
+      post(daos(None, None), "/admin/master/update/eeg",
+        """{"updateClass":"EEG","tenant":"TE100002","value":{"online":"true"}}""")._1 shouldBe StatusCodes.NotFound
+    }
+  }
 }

@@ -87,18 +87,6 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                   }
                 }
               } }
-            } ~
-            AccessLog.path("addTenant") {
-              get {
-                (AccessLog.tenantParameter & parameter("email")) { (tenant, email) =>
-                  val processFuture: Future[RegisterService.AddTenantToUserResponse] = node.ask(
-                    ref => RegisterService.AddTenantToUser(tenant, email, ref)
-                  )(timeout, scheduler).mapTo[RegisterService.AddTenantToUserResponse]
-                  onSuccess(processFuture) { res =>
-                    complete(res)
-                  }
-                }
-              }
             }
                   }
         }

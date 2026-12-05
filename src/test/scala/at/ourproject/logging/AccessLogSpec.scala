@@ -52,7 +52,6 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
 
   private val node = testKit.spawn(Behaviors.receiveMessage[RegisterService.Command] {
     case RegisterService.ListAccounts(_, replyTo) => replyTo ! RegisterService.ListAccountsResponse(200, Nil); Behaviors.same
-    case RegisterService.AddTenantToUser(_, _, replyTo) => replyTo ! RegisterService.AddTenantToUserResponse(200); Behaviors.same
     case _ => Behaviors.same
   })
 
@@ -135,9 +134,9 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
     }
 
     "not carry the e-mail address of a query" in {
-      val (response, lines) = call("/eeg/addTenant?tenant=RC100200&email=max%40example.org", Bearer("superuser"))
+      val (response, lines) = call("/eeg/accounts?tenant=RC100200&email=max%40example.org", Bearer("superuser"))
       response.status.intValue shouldBe 200
-      lines.head._2.get("http.route").asText shouldBe "/eeg/addTenant"
+      lines.head._2.get("http.route").asText shouldBe "/eeg/accounts"
       assertNoPersonalData(lines.head._1)
     }
 
@@ -184,7 +183,7 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
 
     "carry the multi-segment template of an admin route and the tenant of the body, not the body's ids" in {
       val body = """{"updateClass":"PARTICIPANT","tenant":"rc100200","participantId":"p-4711","meteringPoint":"AT0030000000000000000000000471100","value":{"firstname":"Max"}}"""
-      Seq("/admin/master/update", "/admin/master/update/participant", "/admin/master/update/eeg").foreach { uri =>
+      Seq("/admin/master/update", "/admin/master/update/participant").foreach { uri =>
         val (response, lines) = callAt(port, HttpRequest(HttpMethods.POST, uri, List(Bearer("superuser")),
           HttpEntity(ContentTypes.`application/json`, body)))
         response.status.intValue shouldBe 400

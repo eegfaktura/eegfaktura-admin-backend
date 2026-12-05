@@ -85,4 +85,14 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
       body should include(RegisterService.StaticAllocationRefused)
     }
   }
+
+  "GET /eeg/addTenant" should {
+    "no longer exist" in {
+      val response = Await.result(Http().singleRequest(HttpRequest(HttpMethods.GET,
+        s"http://127.0.0.1:$port/eeg/addTenant?tenant=TE100002&email=t%40test.local",
+        List(headers.Authorization(OAuth2BearerToken("token"))))), 10.seconds)
+      response.discardEntityBytes()
+      response.status shouldBe StatusCodes.NotFound
+    }
+  }
 }
