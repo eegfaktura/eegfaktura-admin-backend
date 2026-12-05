@@ -144,7 +144,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     override def ensureAccount(tenant: String, user: KeycloakClient.User,
                                userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): AccountStatus.Value =
       if (failing(user.email)) throw failure
-      else if (user.email.startsWith("member")) throw new IllegalStateException(KeycloakClient.LessRights)
+      else if (user.email.startsWith("member")) throw new KeycloakClient.AccountRefused(KeycloakClient.LessRights)
       else if (existing.contains(user.email)) { linked.add(tenant); AccountStatus.linked }
       else { created.add(user -> tenant); AccountStatus.created }
     override def listAccounts(tenant: String): List[KeycloakClient.AccountView] =

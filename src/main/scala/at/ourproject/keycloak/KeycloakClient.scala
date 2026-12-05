@@ -1,7 +1,7 @@
 package at.ourproject.keycloak
 
 import at.ourproject.KeycloakConfig.Admin
-import at.ourproject.keycloak.KeycloakClient.{AccountView, User, hasTenant}
+import at.ourproject.keycloak.KeycloakClient.{AccountRefused, AccountView, User, hasTenant}
 import org.keycloak.OAuth2Constants
 import org.keycloak.admin.client.resource.{RealmResource, UserResource, UsersResource}
 import org.keycloak.admin.client.{CreatedResponseUtil, Keycloak, KeycloakBuilder}
@@ -131,7 +131,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
       // Users can change their own e-mail: an account with an unconfirmed address could have taken the address of
       // the person meant here and would get the community. Only a confirmed address is linked (platform#166).
       if (!Option(user.isEmailVerified).exists(_.booleanValue()))
-        throw new IllegalStateException(KeycloakClient.EmailNotVerified)
+        throw new AccountRefused(KeycloakClient.EmailNotVerified)
 
       // The groups hold for all communities of the account: an account that already has a community but not
       // EEG_ADMIN would silently become admin there too (e.g. a member login). Decided 21.10.2026: refuse. Other
@@ -139,7 +139,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
       val current = userResource.groups().asScala.map(_.getName).toSet
       val existingTenants = KeycloakClient.tenantsOf(tenantValues(user))
       if (existingTenants.nonEmpty && userGroups.exists(g => KeycloakClient.RightsGroups.contains(g.getName) && !current.contains(g.getName)))
-        throw new IllegalStateException(KeycloakClient.LessRights)
+        throw new AccountRefused(KeycloakClient.LessRights)
 
       def missing(value: String): Boolean = value == null || value.isEmpty
 
@@ -279,8 +279,8 @@ object KeycloakClient {
   /** The groups that grant rights; an existing account is not raised to them (platform#166). */
   val RightsGroups: Set[String] = Set("EEG_ADMIN")
 
-  /** Expected refusals (not a Keycloak fault): the operator has to clear them in Keycloak. */
-  val Refusals: Set[String] = Set(EmailNotVerified, LessRights)
+  /** An expected refusal (not a Keycloak fault): the operator has to clear it in Keycloak. */
+  final class AccountRefused(message: String) extends IllegalStateException(message)
 
   /** The tenant attribute: a JSON list as text. */
   def tenantAttribute(tenants: List[String]): String = {

@@ -168,22 +168,28 @@ object RegisterService {
   def login(user: AccountUser): User = User(None, user.firstname, user.lastname, user.email, None)
 
   /** Set up the logins; a failure becomes a result, not an exception. The groups are read once. */
-  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[AccountResult] = {
+  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[AccountResult] =
+    setupOutcomes(accounts, tenant, users).map(_.result)
+
+  /** The result of one login; refused: Keycloak refused it on purpose (the operator has to clear it there). */
+  private case class Outcome(result: AccountResult, refused: Boolean = false)
+
+  private def setupOutcomes(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[Outcome] = {
     lazy val userGroups = accounts.getGroups.filter(g => AccountGroups.contains(g.getName))
     users.map(user => setupAccount(accounts, tenant, user, userGroups))
   }
 
   private def setupAccount(accounts: KeycloakAccounts, tenant: String, user: User,
-                           userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): AccountResult =
+                           userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): Outcome =
     invalidAccount(AccountUser(user.firstName, user.lastName, user.email)) match {
-      case Some(reason) => AccountResult(user.email, FailedStatus, reason)
+      case Some(reason) => Outcome(AccountResult(user.email, FailedStatus, reason))
       case None =>
         val u = user.copy(firstName = user.firstName.trim, lastName = user.lastName.trim, email = user.email.trim)
         Try(accounts.ensureAccount(tenant, u, userGroups)) match {
-          case Success(status) => AccountResult(u.email, status.toString, "")
+          case Success(status) => Outcome(AccountResult(u.email, status.toString, ""))
           case Failure(e) =>
             log.error(s"Setting up an account for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
-            AccountResult(u.email, FailedStatus, e.getMessage)
+            Outcome(AccountResult(u.email, FailedStatus, e.getMessage), refused = e.isInstanceOf[KeycloakClient.AccountRefused])
         }
     }
 
@@ -273,11 +279,11 @@ object RegisterService {
             replyTo ! AddAccountResponse(400, AccountResult(user.email, FailedStatus, "EEG fehlt oder ungültig"))
 
           case AddAccount(tenant, user, replyTo) =>
-            val result = setupAccounts(accounts, validTenant(tenant).get, List(login(user))).head
-            val status = if (result.status != FailedStatus) 200
+            val outcome = setupOutcomes(accounts, validTenant(tenant).get, List(login(user))).head
+            val status = if (outcome.result.status != FailedStatus) 200
               else if (invalidAccount(user).isDefined) 400
-              else if (KeycloakClient.Refusals.contains(result.message)) 409 else 500
-            replyTo ! AddAccountResponse(status, result)
+              else if (outcome.refused) 409 else 500
+            replyTo ! AddAccountResponse(status, outcome.result)
 
           case ListAccounts(tenant, replyTo) if validTenant(tenant).isEmpty =>
             replyTo ! ListAccountsResponse(400, Nil, "EEG fehlt oder ungültig")
