@@ -23,6 +23,7 @@ class JulBridgeSpec extends AnyWordSpec with Matchers {
       LogCapture(Name, Some(ch.qos.logback.classic.Level.ALL)) { capture =>
         try {
           LogSettings.bridgeJavaUtilLogging()
+          LogSettings.bridgeJavaUtilLogging() // once only, or each line would come twice
           root.getHandlers.toList.map(_.getClass) shouldBe List(classOf[SLF4JBridgeHandler])
 
           val library = JulLogger.getLogger(Name)

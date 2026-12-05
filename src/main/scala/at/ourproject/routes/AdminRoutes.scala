@@ -34,7 +34,7 @@ object UpdateClassEnum extends Enumeration {
 case class UpdateMessage(updateClass: UpdateClassEnum, tenant: String, participantId: Option[String], meteringPoint: Option[String], value: Map[String, String])
 
 class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[AuthenticatedUser]], admin: ActorRef[AdminService.Command]) (implicit val system: ActorSystem[_], val ex: ExecutionContext) extends Router {
-  private implicit val timeout: Timeout = Timeout.create(system.settings.config.getDuration("app.routes.ask-timeout"))
+  private implicit val timeout: Timeout = Router.askTimeout(system)
   implicit val scheduler: Scheduler = system.scheduler
 
   import at.ourproject.json.JsonFormater._
@@ -48,65 +48,31 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
       case None => complete(StatusCodes.NotFound)
     }
 
-  private val adminRoutes = concat(
-    pathPrefix("admin") {
-      KeycloakJwtAuthenticator.authenticated(akkaAuthenticator) { user: AuthenticatedUser =>
-        RoleDirectives.requireSuperuser(user) {
-        AccessLog.path("master", "update") {
-          pathEndOrSingleSlash {
-            post {
-              AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
-                val processFuture: Future[AdminService.Command] = admin.ask(
-                  ref => AdminService.MessageUpdate(updateMsg, ref)
-                )(timeout, scheduler).mapTo[AdminService.Command]
-                onSuccess(processFuture) {
-                  case AdminService.MessageUpdateOk =>
-                    found(daos.meteringRepository.getMeteringPoint(updateMsg.tenant, updateMsg.participantId.getOrElse(""), updateMsg.meteringPoint.getOrElse("")))
-                  case AdminService.MessageUpdateFail(_, reason, cause) =>
-                    log.error("Message Update Failed - {}", reason, cause.orNull)
-                    complete(StatusCodes.BadRequest)
-                }
-              }
-            }
-          }
-        } ~
-        AccessLog.path("master", "update", "participant") {
-          pathEndOrSingleSlash {
-            post {
-              AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
-                val processFuture: Future[AdminService.Command] = admin.ask(
-                  ref => AdminService.MessageUpdate(updateMsg, ref)
-                )(timeout, scheduler).mapTo[AdminService.Command]
-                onSuccess(processFuture) {
-                  case AdminService.MessageUpdateOk =>
-                    found(daos.participantRepository.getById(updateMsg.participantId.getOrElse("")))
-                  case AdminService.MessageUpdateFail(_, reason, cause) =>
-                    log.error("Message Update Failed - {}", reason, cause.orNull)
-                    complete(StatusCodes.BadRequest)
-                }
-              }
-            }
-          }
-        } ~
-        AccessLog.path("master", "update", "eeg") {
-          pathEndOrSingleSlash {
-            post {
-              AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
-                val processFuture: Future[AdminService.Command] = admin.ask(
-                  ref => AdminService.MessageUpdate(updateMsg, ref)
-                )(timeout, scheduler).mapTo[AdminService.Command]
-                onSuccess(processFuture) {
-                  case AdminService.MessageUpdateOk =>
-                    complete(daos.eegRepository.getByTenant(updateMsg.tenant))
-                  case AdminService.MessageUpdateFail(_, reason, cause) =>
-                    log.error("Message Update Failed - {}", reason, cause.orNull)
-                    complete(StatusCodes.BadRequest)
-                }
-              }
-            }
+  // A POST with an update: the backend applies it, then `readBack` answers. A refused or failed update answers with the
+  // status the backend or the call gave (an error status; anything else as 500).
+  private def update(readBack: UpdateMessage => Route): Route =
+    pathEndOrSingleSlash {
+      post {
+        AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
+          onSuccess(admin.ask[AdminService.Command](ref => AdminService.MessageUpdate(updateMsg, ref))) {
+            case AdminService.MessageUpdateOk => readBack(updateMsg)
+            case AdminService.MessageUpdateFail(status, reason, cause) =>
+              log.error("Message Update Failed - {}", reason, cause.orNull)
+              complete(Router.errorStatus(status))
           }
         }
-              }
+      }
+    }
+
+  private val adminRoutes = concat(
+    pathPrefix("admin") {
+      RoleDirectives.superuserOnly(akkaAuthenticator) {
+        AccessLog.path("master", "update") {
+          update(m => found(daos.meteringRepository.getMeteringPoint(m.tenant, m.participantId.getOrElse(""), m.meteringPoint.getOrElse(""))))
+        } ~
+        AccessLog.path("master", "update", "participant") {
+          update(m => found(daos.participantRepository.getById(m.participantId.getOrElse(""))))
+        }
       }
     }
   )

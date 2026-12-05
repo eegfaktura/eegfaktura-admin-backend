@@ -27,8 +27,10 @@ class KeycloakConfigSpec extends AnyWordSpecLike with Matchers {
       KeycloakConfig.adminConfigFrom(conf("secret = \"test-only\"")).auth.clientSecret shouldBe "test-only"
     }
 
-    "not ship a default secret in application.conf" in {
-      ConfigFactory.parseResources("application.conf").resolve(ConfigResolveOptions.noSystem()).hasPath("keycloak.secret") shouldBe false
+    "not ship a default secret in reference.conf" in {
+      val reference = ConfigFactory.parseResources("reference.conf").resolve(ConfigResolveOptions.noSystem())
+      reference.hasPath("keycloak.url") shouldBe true // the bundled defaults were found
+      reference.hasPath("keycloak.secret") shouldBe false
     }
   }
 }

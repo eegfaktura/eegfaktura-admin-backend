@@ -35,14 +35,14 @@ lazy val root = (project in file("."))
     libraryDependencies ++= Seq(
         keycloakCore, keycloakAdminClient,
         logback, julToSlf4j,
-        akka, akkaStream, akkaHttp, pekkoSlf4j, pekkoDiscovery,
-        circeCore, circeGeneric, circeParser, akkaHttpCirce,
+        pekkoActorTyped, pekkoStream, pekkoHttp, pekkoSlf4j, pekkoDiscovery,
+        circeCore, circeGeneric, circeParser, pekkoHttpCirce,
         slick, slickHikaricp, postgresLib, nimbusdsJwt,
         protobufJava, jawnParser, commonsIo
     ) ++ jacksonFamily ++ grpcFamily,
 
     libraryDependencies ++= Seq(
-      scalaTest, streamTestkit, akkaTestkit,
+      scalaTest, streamTestkit, pekkoTestkit,
     ).map(_ % Test),
 
     // One forked JVM, suites one after another (as eda-xp): the log tests attach appenders to the one logback context

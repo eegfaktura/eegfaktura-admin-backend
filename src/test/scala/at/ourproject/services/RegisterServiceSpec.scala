@@ -1,6 +1,7 @@
 package at.ourproject.services
 
 import at.energydash.admin.{RegisterPontonRequest, RegisterPontonServiceClient, RegisteredPontonReply}
+import at.ourproject.dao.SettlementIntervalType
 import at.ourproject.services.RegisterService._
 import io.circe.generic.auto._
 import io.circe.parser.decode
@@ -37,12 +38,11 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     tenant = "te100002", rcNumber = "te100002", communityId = "AT0030000000000TE10000200000001",
     name = "UNITTEST", description = "UNIT TEST REGISTRATION", online = false,
     accountInfo = AccountInfo(iban = "ATIBAN000111", owner = "Tester", sepa = false),
-    businessInfo = BusinessInfo(legal = EegLegalType.verein, settlementInterval = EegSettlementType.MONTHLY),
+    businessInfo = BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
     grid = Grid(id = "AT003000", name = "NETZ GR", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
     contact = Contact(street = "Allee", streetNumber = "1a", city = "Solarvillage", zip = "3456",
       web = Some("http://tester.com"), phone = Some("3123123123")),
-    pontonInfo = PontonInfo(username = "te100002", password = "123456", domain = "edanet.at",
-      host = Some(""), port = Some(0), pontonCommType = PontonCommType.KEP),
+    pontonInfo = PontonInfo(username = "te100002", password = "123456", domain = "edanet.at", pontonCommType = PontonCommType.KEP),
     user = UserInfo(username = "", password = "", firstname = "Hans", lastname = "Huber", email = "tester@test.com"))
 
   /** Records every request; answers with the given status. No network. */
@@ -148,6 +148,15 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     }
   }
 
+  "GrpcLegal and GrpcSettlement" should {
+    "map every legal form and settlement interval to the gRPC value of the same name" in {
+      EegLegalType.values.toList.map(l => l.toString -> GrpcLegal.get(l).map(_.name)) shouldBe
+        EegLegalType.values.toList.map(l => l.toString -> Some(l.toString))
+      SettlementIntervalType.values.toList.map(s => s.toString -> GrpcSettlement.get(s).map(_.name)) shouldBe
+        SettlementIntervalType.values.toList.map(s => s.toString -> Some(s.toString))
+    }
+  }
+
   "invalidAccount" should {
     "accept first name, last name and an e-mail" in {
       invalidAccount(AccountUser("Anna", "Ott", " anna@test.local ")) shouldBe None
@@ -176,14 +185,14 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
     }
   }
 
-  "registrationAccounts" should {
-    "drop duplicates, ignoring case and blanks, and keep the contact only if listed" in {
+  "registrationLogins" should {
+    "drop duplicates, ignoring case and blanks, keep the contact only if listed, and take the contact without a list" in {
       val eeg = Eeg("te100002", "te100002", "UNITTEST", "UNIT TEST", "", false,
         AccountInfo(iban = "AT", owner = "T", sepa = false),
-        BusinessInfo(legal = EegLegalType.verein, settlementInterval = EegSettlementType.MONTHLY),
+        BusinessInfo(legal = EegLegalType.verein, settlementInterval = SettlementIntervalType.MONTHLY),
         Grid(id = "AT03001", name = "N", area = GridAreaType.LOCAL, allocation = GridAllocationType.DYNAMIC),
         Contact(street = "A", streetNumber = "1", city = "C", zip = "1", web = None, phone = None),
-        PontonInfo(username = "", password = "", domain = "", host = None, port = None, pontonCommType = PontonCommType.NONE),
+        PontonInfo(username = "", password = "", domain = "", pontonCommType = PontonCommType.NONE),
         UserInfo(username = "u", password = "", firstname = "Kontakt", lastname = "Person", email = "kontakt@test.local"),
         Some(List(
           AccountUser("Haupt", "Account", "haupt@test.local"),
@@ -191,9 +200,14 @@ class RegisterServiceSpec extends AnyWordSpecLike with Matchers with ScalaFuture
           AccountUser("Neben", "Eins", "Neben1@Test.local "),
           AccountUser("Neben", "Zwei", "neben2@test.local"))))
 
-      registrationAccounts(eeg).map(_.map(_.email)) shouldBe Some(List("haupt@test.local", "neben1@test.local", "neben2@test.local"))
-      registrationAccounts(eeg.copy(accounts = None)) shouldBe None
-      registrationAccounts(eeg.copy(accounts = Some(Nil))) shouldBe None
+      registrationLogins(eeg).map(_.email) shouldBe List("haupt@test.local", "neben1@test.local", "neben2@test.local")
+      registrationLogins(eeg).map(_.username).distinct shouldBe List(None) // Keycloak picks the usernames
+      // without a list: the contact, with the username the operator gave and without an empty password
+      val contact = at.ourproject.keycloak.KeycloakClient.User(Some("u"), "Kontakt", "Person", "kontakt@test.local", None)
+      registrationLogins(eeg.copy(accounts = None)) shouldBe List(contact)
+      registrationLogins(eeg.copy(accounts = Some(Nil))) shouldBe List(contact)
+      registrationLogins(eeg.copy(accounts = None, user = eeg.user.copy(username = "", password = "geheim"))) shouldBe
+        List(contact.copy(username = None, password = Some("geheim")))
     }
   }
 

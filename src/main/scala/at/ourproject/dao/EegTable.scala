@@ -9,7 +9,7 @@ trait EegTable { this: Profile =>
 
   import profile.api._
 
-  implicit def powerPlantTypeMapping: JdbcType[SettlementIntervalType] with BaseTypedType[SettlementIntervalType] =
+  implicit def settlementIntervalMapping: JdbcType[SettlementIntervalType] with BaseTypedType[SettlementIntervalType] =
     MappedColumnType.base[SettlementIntervalType, String](
       settlementIntervalEnu => settlementIntervalEnu.toString,
       settlementIntervalStr => SettlementIntervalType.withName(settlementIntervalStr)
@@ -22,6 +22,7 @@ trait EegTable { this: Profile =>
     def area: Rep[String] = column[String]("area")
     def legal: Rep[String] = column[String]("legal")
     def gridOperatorCode: Rep[String] = column[String]("gridoperator_code")
+    // the name, despite the field name: `gridOperatorId` is the JSON field eegfaktura-admin reads
     def gridOperatorId: Rep[String] = column[String]("gridoperator_name")
     def contactPerson: Rep[Option[String]] = column[Option[String]]("contactPerson")
     def allocationMode: Rep[String] = column[String]("allocationMode")

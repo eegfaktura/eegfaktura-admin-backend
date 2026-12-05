@@ -9,49 +9,38 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
   // buildUsername uses neither the admin client nor the config
   private val client = new KeycloakClient(null, null)
 
-  "checkUserAlreadyExist" should {
-    def client(search: String => java.util.List[UserRepresentation]): KeycloakClient = new KeycloakClient(null, null) {
-      override protected def searchUsersByEmail(email: String): java.util.List[UserRepresentation] = search(email)
-    }
-
-    "be true when a user has the e-mail" in {
-      client(_ => java.util.List.of(new UserRepresentation())).checkUserAlreadyExist("a@test.local") shouldBe true
-    }
-
-    "be false when no user has the e-mail" in {
-      client(_ => java.util.List.of()).checkUserAlreadyExist("a@test.local") shouldBe false
-    }
-
-    "pass a Keycloak error on instead of reading it as 'does not exist'" in {
-      val kc = client(_ => throw new jakarta.ws.rs.ProcessingException("keycloak down"))
-      a[jakarta.ws.rs.ProcessingException] should be thrownBy kc.checkUserAlreadyExist("a@test.local")
-    }
-  }
-
   "ensureAccount" should {
     // records what ensureAccount does instead of calling Keycloak
     class Recording(search: String => java.util.List[UserRepresentation]) extends KeycloakClient(null, null) {
       val calls = scala.collection.mutable.ListBuffer[String]()
       override protected def searchUsersByEmail(email: String): java.util.List[UserRepresentation] = search(email)
-      override def createUser(user: KeycloakClient.User, rcNumber: String,
-                              userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit = calls += "create"
-      override def configureUser(userId: String, tenant: String, userInfo: at.ourproject.services.RegisterService.UserInfo,
-                                 userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit = calls += s"configure $userId"
+      override def createUser(user: KeycloakClient.User, tenant: String,
+                              userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit =
+        calls += s"create ${user.username.getOrElse("-")} $tenant"
+      override def configureUser(userId: String, tenant: String, userInfo: KeycloakClient.User,
+                                 userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit =
+        calls += s"configure $userId $tenant"
     }
-    val person = at.ourproject.services.RegisterService.AccountUser("Maria", "Muster", "a@test.local")
+    val person = KeycloakClient.User(None, "Maria", "Muster", "a@test.local", None)
 
-    "create an account when no user has the e-mail" in {
+    "create an account with the tenant when no user has the e-mail" in {
       val kc = new Recording(_ => java.util.List.of())
-      kc.ensureAccount("RC100001", person, Nil) shouldBe AccountStatus.created
-      kc.calls shouldBe List("create")
+      kc.ensureAccount("GC123456-001", person, Nil) shouldBe AccountStatus.created
+      kc.calls shouldBe List("create - GC123456-001")
+    }
+
+    "create the account with the username it is given" in {
+      val kc = new Recording(_ => java.util.List.of())
+      kc.ensureAccount("RC100001", person.copy(username = Some("maria")), Nil) shouldBe AccountStatus.created
+      kc.calls shouldBe List("create maria RC100001")
     }
 
     "link the existing account" in {
       val user = new UserRepresentation()
       user.setId("user-1")
       val kc = new Recording(_ => java.util.List.of(user))
-      kc.ensureAccount("RC100001", person, Nil) shouldBe AccountStatus.linked
-      kc.calls shouldBe List("configure user-1")
+      kc.ensureAccount("GC123456-001", person, Nil) shouldBe AccountStatus.linked
+      kc.calls shouldBe List("configure user-1 GC123456-001")
     }
 
     "pass a Keycloak error on instead of creating a second account" in {

@@ -1,20 +1,19 @@
 package at.ourproject.routes
 
 import at.ourproject.services.RegisterService
+import at.ourproject.testsupport.RouteCalls
+import at.ourproject.testsupport.RouteCalls.{call, get, json, post}
 import com.typesafe.config.ConfigFactory
+import io.circe.Json
 import org.apache.pekko.actor.testkit.typed.scaladsl.ActorTestKit
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.actor.typed.{ActorSystem, Behavior}
-import org.apache.pekko.http.scaladsl.Http
-import org.apache.pekko.http.scaladsl.model.headers.OAuth2BearerToken
-import org.apache.pekko.http.scaladsl.model.{ContentTypes, HttpEntity, HttpMethods, HttpRequest, StatusCodes, headers}
-import org.apache.pekko.http.scaladsl.server.directives.Credentials
+import org.apache.pekko.http.scaladsl.model.StatusCodes
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
 
-import scala.concurrent.duration.DurationInt
-import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.ExecutionContext
 
 class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll {
 
@@ -24,34 +23,26 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
 
   private val refusal = RegisterService.EegRegisterError(409, RegisterService.eegAlreadyRegistered("te100002", "te100002"))
 
-  private val refusingNode: Behavior[RegisterService.Command] = Behaviors.receiveMessage {
+  // the service's answers; a registration is refused as existing unless a test says otherwise
+  @volatile private var registerReply: RegisterService.Command = refusal
+  @volatile private var pontonReply: RegisterService.Command = RegisterService.PontonRegisterResponse(200, "registered")
+
+  private val answeringNode: Behavior[RegisterService.Command] = Behaviors.receiveMessage {
     case RegisterService.RegisterEeg(_, _, replyTo) =>
-      replyTo ! refusal
+      replyTo ! registerReply
+      Behaviors.same
+    case RegisterService.PontonRegister(_, _, _, replyTo) =>
+      replyTo ! pontonReply
       Behaviors.same
     case _ => Behaviors.same
   }
 
-  private val superuser: Credentials => Future[Option[AuthenticatedUser]] = {
-    case _: Credentials.Provided =>
-      Future.successful(Some(AuthenticatedUser("sub", None, Map("realm_access" ->
-        java.util.Map.of("roles", java.util.List.of(RoleDirectives.SuperuserRole))))))
-    case _ => Future.successful(None)
-  }
-
-  private val binding = Await.result(Http().newServerAt("127.0.0.1", 0)
-    .bind(new RegistrationRoutes(superuser, testKit.spawn(refusingNode)).route), 10.seconds)
-  private val port = binding.localAddress.getPort
+  private val routes = new RegistrationRoutes(RouteCalls.superuser, testKit.spawn(answeringNode)).route
 
   // the real actor: it refuses a static allocation before it calls the backend or Keycloak
-  private val serviceBinding = Await.result(Http().newServerAt("127.0.0.1", 0)
-    .bind(new RegistrationRoutes(superuser, testKit.spawn(RegisterService(null))).route), 10.seconds)
-  private val servicePort = serviceBinding.localAddress.getPort
+  private val serviceRoutes = new RegistrationRoutes(RouteCalls.superuser, testKit.spawn(RegisterService(null))).route
 
-  override def afterAll(): Unit = {
-    Await.result(binding.unbind(), 10.seconds)
-    Await.result(serviceBinding.unbind(), 10.seconds)
-    testKit.shutdownTestKit()
-  }
+  override def afterAll(): Unit = testKit.shutdownTestKit()
 
   private val eeg =
     """{"tenant":"te100002","rcNumber":"te100002","communityId":"UNITTEST","name":"UNIT TEST","description":"","online":false,
@@ -62,27 +53,72 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
       |"pontonInfo":{"username":"u","password":"p","domain":"d","pontonCommType":"NONE"},
       |"user":{"username":"t","password":"","firstname":"T","lastname":"K","email":"t@test.local"}}""".stripMargin
 
+  private def field[T: io.circe.Decoder](body: String, name: String): Either[io.circe.DecodingFailure, T] =
+    json(body).hcursor.get[T](name)
+
   "POST /eeg/register" should {
     "answer 409 with code and message for a tenant that exists (261015-ca1)" in {
-      val response = Await.result(Http().singleRequest(HttpRequest(HttpMethods.POST, s"http://127.0.0.1:$port/eeg/register",
-        List(headers.Authorization(OAuth2BearerToken("token"))), HttpEntity(ContentTypes.`application/json`, eeg))), 10.seconds)
-
-      response.status shouldBe StatusCodes.Conflict
-      val body = Await.result(response.entity.toStrict(5.seconds), 10.seconds).data.utf8String
-      body should include(""""code":409""")
-      body should include(refusal.message)
+      val (status, body) = call(routes, post("/eeg/register", eeg))
+      status shouldBe StatusCodes.Conflict
+      field[Int](body, "code") shouldBe Right(409)
+      field[String](body, "message") shouldBe Right(refusal.message)
     }
 
     "answer 400 with a clear message for a new EEG with static allocation (E6, platform#229)" in {
       val static = eeg.replace("\"allocation\":\"DYNAMIC\"", "\"allocation\":\"STATIC\"")
       static should not be eeg
-      val response = Await.result(Http().singleRequest(HttpRequest(HttpMethods.POST, s"http://127.0.0.1:$servicePort/eeg/register",
-        List(headers.Authorization(OAuth2BearerToken("token"))), HttpEntity(ContentTypes.`application/json`, static))), 10.seconds)
+      val (status, body) = call(serviceRoutes, post("/eeg/register", static))
+      status shouldBe StatusCodes.BadRequest
+      field[Int](body, "code") shouldBe Right(400)
+      field[String](body, "message") shouldBe Right(RegisterService.StaticAllocationRefused)
+    }
 
-      response.status shouldBe StatusCodes.BadRequest
-      val body = Await.result(response.entity.toStrict(5.seconds), 10.seconds).data.utf8String
-      body should include(""""code":400""")
-      body should include(RegisterService.StaticAllocationRefused)
+    "answer 201 with code, message and the accounts for a registered EEG" in {
+      registerReply = RegisterService.EegRegistered(201, "", List(RegisterService.AccountResult("t@test.local", "created", "")))
+      try {
+        val (status, body) = call(routes, post("/eeg/register", eeg))
+        status shouldBe StatusCodes.Created
+        field[Int](body, "code") shouldBe Right(201)
+        field[List[Json]](body, "accounts").map(_.map(_.hcursor.get[String]("status"))) shouldBe Right(List(Right("created")))
+      } finally registerReply = refusal
+    }
+
+    "answer 502 with code and message when the backend refused or could not be called" in {
+      registerReply = RegisterService.EegRegisterError(502, "Creating Tenant failed!")
+      try {
+        val (status, body) = call(routes, post("/eeg/register", eeg))
+        status shouldBe StatusCodes.BadGateway
+        field[Int](body, "code") shouldBe Right(502)
+        field[String](body, "message") shouldBe Right("Creating Tenant failed!")
+      } finally registerReply = refusal
+    }
+  }
+
+  "POST /eeg/ponton" should {
+    val ponton = """{"tenant":"te100002","rcNumber":"te100002","pontonInfo":{"username":"u","password":"p","domain":"d","pontonCommType":"KEP"}}"""
+
+    "answer 200 with status and message when the connection is registered" in {
+      val (status, body) = call(routes, post("/eeg/ponton", ponton))
+      status shouldBe StatusCodes.OK
+      field[Int](body, "status") shouldBe Right(200)
+    }
+
+    "answer with the status of the refusal, which the body still carries" in {
+      Seq(400 -> StatusCodes.BadRequest, 502 -> StatusCodes.BadGateway).foreach { case (code, expected) =>
+        pontonReply = RegisterService.PontonRegisterResponse(code, "refused")
+        try {
+          val (status, body) = call(routes, post("/eeg/ponton", ponton))
+          status shouldBe expected
+          field[Int](body, "status") shouldBe Right(code)
+          field[String](body, "message") shouldBe Right("refused")
+        } finally pontonReply = RegisterService.PontonRegisterResponse(200, "registered")
+      }
+    }
+  }
+
+  "GET /eeg/addTenant" should {
+    "no longer exist" in {
+      call(routes, get("/eeg/addTenant?tenant=TE100002&email=t%40test.local"))._1 shouldBe StatusCodes.NotFound
     }
   }
 }

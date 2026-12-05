@@ -4,7 +4,7 @@ import org.apache.pekko.actor.typed.scaladsl.AskPattern.Askable
 import org.apache.pekko.actor.typed.{ActorRef, ActorSystem, Scheduler}
 import org.apache.pekko.http.scaladsl.model.StatusCodes
 import org.apache.pekko.http.scaladsl.server.Directives._
-import org.apache.pekko.http.scaladsl.server.Route
+import org.apache.pekko.http.scaladsl.server.{Directive0, Route}
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import org.apache.pekko.util.Timeout
 import at.ourproject.logging.AccessLog
@@ -17,28 +17,28 @@ import scala.concurrent.duration.DurationInt
 import scala.concurrent.{ExecutionContext, Future}
 
 class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[AuthenticatedUser]], node: ActorRef[RegisterService.Command])(implicit val system: ActorSystem[_], val ex: ExecutionContext) extends Router {
-  private implicit val timeout: Timeout = Timeout.create(system.settings.config.getDuration("app.routes.ask-timeout"))
+  private implicit val timeout: Timeout = Router.askTimeout(system)
   // Registration with several accounts and the account list make many Keycloak calls (and set-password mails):
-  // they get more time than the other routes (platform#166). Below the idle timeout and the proxy read timeout (60 s).
+  // they get more time than the other routes (platform#166): the actor 50 s, the request 55 s. Below the idle timeout
+  // and the proxy read timeout (60 s).
   private val keycloakTimeout: Timeout = Timeout(50.seconds)
+  private val keycloakRequest: Directive0 = withRequestTimeout(55.seconds)
   implicit val scheduler: Scheduler = system.scheduler
 
   private val registrationRoutes = {
     concat(
       pathPrefix("eeg") {
-        KeycloakJwtAuthenticator.authenticated(akkaAuthenticator) { user: AuthenticatedUser =>
-          RoleDirectives.requireSuperuser(user) {
+        RoleDirectives.superuserOnly(akkaAuthenticator) {
           AccessLog.path("register") {
             pathEndOrSingleSlash {
               post {
-                withRequestTimeout(55.seconds) { AccessLog.withTenant(entity(as[Eeg]))(_.tenant) { eeg =>
+                keycloakRequest { AccessLog.withTenant(entity(as[Eeg]))(_.tenant) { eeg =>
                   val processFuture: Future[RegisterService.ResponseCommand] = node.ask(
                     ref => RegisterService.RegisterEeg(eeg, AccountGroups, ref)
                   )(keycloakTimeout, scheduler).mapTo[RegisterService.ResponseCommand]
                   onSuccess(processFuture) {
-                    case res: RegisterService.EegRegistered => complete(res)
-                    case err: RegisterService.EegRegisterError if err.code == RegisterService.EegExistsStatus => complete(StatusCodes.Conflict, err)
-                    case err: RegisterService.EegRegisterError => complete(StatusCodes.BadRequest, err)
+                    case res: RegisterService.EegRegistered => complete(StatusCodes.Created, res)
+                    case err: RegisterService.EegRegisterError => complete(Router.errorStatus(err.code), err)
                     case _ => complete(StatusCodes.InternalServerError)
                   }
                 } }
@@ -53,7 +53,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                       ref => RegisterService.PontonRegister(pontonRegInfo.tenant, pontonRegInfo.rcNumber, pontonRegInfo.pontonInfo, ref)
                     )(timeout, scheduler).mapTo[RegisterService.PontonRegisterResponse]
                     onSuccess(processFuture) { res =>
-                      complete(res)
+                      if (res.status == 200) complete(res) else complete(Router.errorStatus(res.status), res)
                     }
                   }
                 }
@@ -61,7 +61,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
             } ~
             AccessLog.path("account") {
               pathEndOrSingleSlash {
-                post { withRequestTimeout(55.seconds) {
+                post { keycloakRequest {
                   AccessLog.tenantParameter { tenant =>
                     entity(as[AccountUser]) { user =>
                       val processFuture: Future[RegisterService.AddAccountResponse] = node.ask(
@@ -76,7 +76,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
               }
             } ~
             AccessLog.path("accounts") {
-              get { withRequestTimeout(55.seconds) {
+              get { keycloakRequest {
                 AccessLog.tenantParameter { tenant =>
                   val processFuture: Future[RegisterService.ListAccountsResponse] = node.ask(
                     ref => RegisterService.ListAccounts(tenant, ref)
@@ -87,20 +87,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                   }
                 }
               } }
-            } ~
-            AccessLog.path("addTenant") {
-              get {
-                (AccessLog.tenantParameter & parameter("email")) { (tenant, email) =>
-                  val processFuture: Future[RegisterService.AddTenantToUserResponse] = node.ask(
-                    ref => RegisterService.AddTenantToUser(tenant, email, ref)
-                  )(timeout, scheduler).mapTo[RegisterService.AddTenantToUserResponse]
-                  onSuccess(processFuture) { res =>
-                    complete(res)
-                  }
-                }
-              }
             }
-                  }
         }
       }
     )

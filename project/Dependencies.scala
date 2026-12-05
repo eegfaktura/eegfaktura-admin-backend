@@ -3,11 +3,9 @@ import sbt.*
 object Dependencies {
 
   private val keycloakVersion = "26.0.6"
-  // Migration auf Apache Pekko 2026-06-13 (statt BSL-lizenziertem Akka).
-  // Pekko 1.0.x = Apache-Fork von Akka 2.6.x. Pekko 1.2.x folgt Akka 2.7-API.
-  // 1.2.1 ist die aelteste auf Maven Central verfuegbare 1.x-Version fuer
-  // pekko-actor-typed. pekko-http 1.2.0 + pekko-grpc-sbt-plugin 1.1.1 sind
-  // mit pekko 1.2.x kompatibel (semver).
+  // Apache Pekko since 2026-06-13 (instead of the BSL-licensed Akka). Pekko 1.0.x is the Apache fork of Akka 2.6.x,
+  // Pekko 1.2.x follows the Akka 2.7 API. 1.2.1 is the oldest 1.x version of pekko-actor-typed on Maven Central.
+  // pekko-http 1.2.0 and pekko-grpc-sbt-plugin 1.1.1 are compatible with pekko 1.2.x (semver).
   private val PekkoVersion = "1.2.1"
   private val PekkoHttpVersion = "1.2.0"
   private val CirceVersion = "0.14.3"
@@ -18,15 +16,14 @@ object Dependencies {
   lazy val julToSlf4j = "org.slf4j" % "jul-to-slf4j" % "2.0.17"
   lazy val keycloakCore = "org.keycloak" % "keycloak-core" % keycloakVersion exclude("com.fasterxml.jackson.core", "jackson-databind")
   lazy val keycloakAdminClient = "org.keycloak" % "keycloak-admin-client" % keycloakVersion
-  lazy val akka = "org.apache.pekko" %% "pekko-actor-typed" % PekkoVersion
-  lazy val akkaStream = "org.apache.pekko" %% "pekko-stream" % PekkoVersion
-  lazy val akkaHttp = "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion
-  lazy val akkaHttpCirce = "com.github.pjfanning" %% "pekko-http-circe" % "3.1.0"
-  // pekko-slf4j wird via LogSettings.pekkoLogging als logger geladen, deshalb explizit
+  lazy val pekkoActorTyped = "org.apache.pekko" %% "pekko-actor-typed" % PekkoVersion
+  lazy val pekkoStream = "org.apache.pekko" %% "pekko-stream" % PekkoVersion
+  lazy val pekkoHttp = "org.apache.pekko" %% "pekko-http" % PekkoHttpVersion
+  lazy val pekkoHttpCirce = "com.github.pjfanning" %% "pekko-http-circe" % "3.1.0"
+  // explicit: LogSettings.pekkoLogging loads pekko-slf4j as Pekko's logger
   lazy val pekkoSlf4j = "org.apache.pekko" %% "pekko-slf4j" % PekkoVersion
-  // pekko-discovery explizit auf PekkoVersion pinnen: pekko-grpc-sbt-plugin
-  // 1.1.1 zieht transitiv pekko-discovery 1.1.2, was mit pekko 1.2.x als
-  // Mixed-Versioning zur Laufzeit crasht (IllegalStateException beim Start).
+  // pekko-discovery pinned to PekkoVersion: pekko-grpc-sbt-plugin 1.1.1 brings pekko-discovery 1.1.2, which crashes
+  // with pekko 1.2.x at runtime as mixed versioning (IllegalStateException at the start).
   lazy val pekkoDiscovery = "org.apache.pekko" %% "pekko-discovery" % PekkoVersion
   lazy val circeCore = "io.circe" %% "circe-core" % CirceVersion
   lazy val circeGeneric = "io.circe" %% "circe-generic" % CirceVersion
@@ -75,5 +72,5 @@ object Dependencies {
 
   lazy val scalaTest = "org.scalatest" %% "scalatest" % "3.2.16"
   lazy val streamTestkit = "org.apache.pekko" %% "pekko-stream-testkit" % PekkoVersion
-  lazy val akkaTestkit = "org.apache.pekko" %% "pekko-actor-testkit-typed" % PekkoVersion
+  lazy val pekkoTestkit = "org.apache.pekko" %% "pekko-actor-testkit-typed" % PekkoVersion
 }

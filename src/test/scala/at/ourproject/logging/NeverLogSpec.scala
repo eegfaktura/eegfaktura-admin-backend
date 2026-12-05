@@ -29,7 +29,6 @@ class NeverLogSpec extends AnyWordSpec with Matchers {
     Allowed("routes/KeycloakJwtAuthenticator.scala", "exp", "expiry time of a token, debug only"),
     Allowed("routes/KeycloakJwtAuthenticator.scala", "e.toString", "a refused token is expected, not an error: type and text " +
       "of a JOSE exception or of the check itself (issuer, audience, expiry) say enough, a stack per refused token is noise"),
-    Allowed("services/RegisterService.scala", "userExists", "a Boolean"),
   )
 
   private val Root = Paths.get("src", "main", "scala")

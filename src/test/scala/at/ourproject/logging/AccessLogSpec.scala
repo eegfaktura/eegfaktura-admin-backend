@@ -2,7 +2,7 @@ package at.ourproject.logging
 
 import at.ourproject.routes.{AdminRoutes, AuthenticatedUser, EegRoutes, HealthRoutes, KeycloakJwtAuthenticator, RegistrationRoutes}
 import at.ourproject.services.{AdminService, RegisterService}
-import at.ourproject.testsupport.LogCapture
+import at.ourproject.testsupport.{LogCapture, RouteCalls}
 import ch.qos.logback.classic.spi.ILoggingEvent
 import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
 import com.typesafe.config.ConfigFactory
@@ -52,13 +52,12 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
 
   private val node = testKit.spawn(Behaviors.receiveMessage[RegisterService.Command] {
     case RegisterService.ListAccounts(_, replyTo) => replyTo ! RegisterService.ListAccountsResponse(200, Nil); Behaviors.same
-    case RegisterService.AddTenantToUser(_, _, replyTo) => replyTo ! RegisterService.AddTenantToUserResponse(200); Behaviors.same
     case _ => Behaviors.same
   })
 
-  // the backend refuses every master-data update (no database needed: the route answers 400)
+  // the backend refuses every master-data update (no database needed: the route answers with the backend's 400)
   private val admin = testKit.spawn(Behaviors.receiveMessage[AdminService.Command] {
-    case AdminService.MessageUpdate(_, replyTo) => replyTo ! AdminService.MessageUpdateFail(501, "refused"); Behaviors.same
+    case AdminService.MessageUpdate(_, replyTo) => replyTo ! AdminService.MessageUpdateFail(400, "refused"); Behaviors.same
     case _ => Behaviors.same
   })
 
@@ -135,9 +134,9 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
     }
 
     "not carry the e-mail address of a query" in {
-      val (response, lines) = call("/eeg/addTenant?tenant=RC100200&email=max%40example.org", Bearer("superuser"))
+      val (response, lines) = call("/eeg/accounts?tenant=RC100200&email=max%40example.org", Bearer("superuser"))
       response.status.intValue shouldBe 200
-      lines.head._2.get("http.route").asText shouldBe "/eeg/addTenant"
+      lines.head._2.get("http.route").asText shouldBe "/eeg/accounts"
       assertNoPersonalData(lines.head._1)
     }
 
@@ -184,7 +183,7 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
 
     "carry the multi-segment template of an admin route and the tenant of the body, not the body's ids" in {
       val body = """{"updateClass":"PARTICIPANT","tenant":"rc100200","participantId":"p-4711","meteringPoint":"AT0030000000000000000000000471100","value":{"firstname":"Max"}}"""
-      Seq("/admin/master/update", "/admin/master/update/participant", "/admin/master/update/eeg").foreach { uri =>
+      Seq("/admin/master/update", "/admin/master/update/participant").foreach { uri =>
         val (response, lines) = callAt(port, HttpRequest(HttpMethods.POST, uri, List(Bearer("superuser")),
           HttpEntity(ContentTypes.`application/json`, body)))
         response.status.intValue shouldBe 400
@@ -256,10 +255,6 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
   private def lines(all: LogCapture, message: String): List[Map[String, Any]] =
     all.events.filter(_.getFormattedMessage.contains(message)).map(encoder.fieldsOf(_).toMap)
 
-  private val requestUser = AuthenticatedUser("4711", None,
-    Map("realm_access" -> Map[String, Any]("roles" -> List("superuser").asJava).asJava))
-  private val anyToken: Credentials => Future[Option[AuthenticatedUser]] = _ => Future.successful(Some(requestUser))
-
   private val messageFields = Promise[Map[String, String]]()
   private val requestNode = testKit.spawn(Behaviors.receiveMessage[RegisterService.Command] {
     case m @ RegisterService.PontonRegister(_, _, _, replyTo) =>
@@ -278,8 +273,8 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
 
   private lazy val requestPort = {
     val routes = AccessLog.accessLog(
-      new RegistrationRoutes(anyToken, requestNode).route ~
-        new AdminRoutes(null, anyToken, failingAdmin).route ~
+      new RegistrationRoutes(RouteCalls.superuser, requestNode).route ~
+        new AdminRoutes(null, RouteCalls.superuser, failingAdmin).route ~
         path("boom") { AccessLog.tenant("rc100200") { complete(Future.failed[String](new IllegalStateException("kaboom"))) } })
     Await.result(Http().newServerAt("127.0.0.1", 0).bind(routes), 10.seconds).localAddress.getPort
   }
@@ -298,7 +293,7 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
     "carry request id, tenant and the exception on the route's error line after an actor's answer" in LogCapture("ROOT") { all =>
       val response = callRequest(post("/admin/master/update",
         """{"updateClass":"EEG","tenant":"rc100200","participantId":null,"meteringPoint":null,"value":{}}"""), "req-admin")
-      response.status.intValue shouldBe 400
+      response.status.intValue shouldBe 500
       val line = lines(all, "Message Update Failed").find(_.get("request.id").contains("req-admin"))
       line should not be empty
       line.get("tenant.id") shouldBe "RC100200"
@@ -323,7 +318,8 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
       line.get("error.type") shouldBe "java.lang.IllegalStateException"
     }
 
-    "be on the warn line of a refused token" in LogCapture("ROOT") { all =>
+    // no JWKS behind the URL: the token cannot be checked, which is an error line apart from a refused token
+    "be on the error line of a token whose keys cannot be fetched" in LogCapture("ROOT") { all =>
       def part(json: String) = Base64.getUrlEncoder.withoutPadding.encodeToString(json.getBytes(StandardCharsets.UTF_8))
       val token = s"""${part("""{"alg":"RS256","kid":"k1"}""")}.${part("""{"iss":"i"}""")}.${part("sig")}"""
       val refusing = new KeycloakJwtAuthenticator("http://127.0.0.1:1/certs", "i", "a")
@@ -335,7 +331,9 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
         .flatMap(r => r.entity.discardBytes().future.map(_ => r)), 20.seconds)
 
       response.status.intValue shouldBe 401
-      lines(all, "while validating token").flatMap(_.get("request.id")) should contain("req-token")
+      val line = lines(all, "Token keys could not be fetched").find(_.get("request.id").contains("req-token"))
+      line should not be empty
+      line.get("log.level") shouldBe "error"
     }
   }
 }
