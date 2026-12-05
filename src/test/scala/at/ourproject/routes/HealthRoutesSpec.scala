@@ -192,9 +192,11 @@ class HealthRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
       val result = Try(Await.result(HealthRoutes.postgresPing(pingProperties(port))(), 10.seconds))
       result.isFailure shouldBe true
       result.failed.get should not be a[TimeoutException]
-      // ended by the closed connection, not by one of the driver's timeouts (login or socket timeout)
-      causes(result.failed.get).exists(_.isInstanceOf[java.io.EOFException]) shouldBe true
-      causes(result.failed.get).collect { case t: SocketTimeoutException => t } shouldBe empty
+      // ended by the closed connection (end of stream or reset, depending on when the close arrives), not by one of the
+      // driver's timeouts (the login timeout has no I/O cause, the socket timeout is a SocketTimeoutException)
+      val io = causes(result.failed.get).collect { case t: java.io.IOException => t }
+      io should not be empty
+      io.collect { case t: SocketTimeoutException => t } shouldBe empty
 
       val (response, body) = call(new HealthRoutes(HealthRoutes.postgresPing(pingProperties(port))).route, "/readyz")
       response.status shouldBe StatusCodes.ServiceUnavailable
