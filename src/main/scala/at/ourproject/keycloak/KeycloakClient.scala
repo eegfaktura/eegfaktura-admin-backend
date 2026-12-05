@@ -1,6 +1,6 @@
 package at.ourproject.keycloak
 
-import at.ourproject.KeycloakConfig.Configuration
+import at.ourproject.KeycloakConfig.Admin
 import at.ourproject.keycloak.KeycloakClient.{AccountView, User, hasTenant}
 import org.keycloak.OAuth2Constants
 import org.keycloak.admin.client.resource.{RealmResource, UserResource, UsersResource}
@@ -11,8 +11,8 @@ import org.slf4j.{Logger, LoggerFactory}
 import java.util.Locale
 import scala.util.control.NonFatal
 
-class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
-  private def realm: RealmResource = keycloakAdminClient.realm(config.auth.realm)
+class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) {
+  private def realm: RealmResource = keycloakAdminClient.realm(realmName)
   private def users: UsersResource = realm.users()
 
   import scala.jdk.CollectionConverters._
@@ -321,14 +321,14 @@ object KeycloakClient {
     "Aa1!" + java.util.Base64.getUrlEncoder.withoutPadding.encodeToString(bytes)
   }
 
-  def apply(config: Configuration): KeycloakClient = {
+  def apply(config: Admin): KeycloakClient = {
     val keycloakAdminClient = KeycloakBuilder.builder()
-      .serverUrl(config.auth.url)
-      .realm(config.auth.realm)
-      .clientId(config.auth.clientId)
-      .clientSecret(config.auth.clientSecret)
+      .serverUrl(config.url)
+      .realm(config.realm)
+      .clientId(config.clientId)
+      .clientSecret(config.clientSecret)
       .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
       .build()
-    new KeycloakClient(keycloakAdminClient, config)
+    new KeycloakClient(keycloakAdminClient, config.realm)
   }
 }

@@ -4,29 +4,30 @@ import com.typesafe.config.{Config, ConfigFactory}
 import org.slf4j.LoggerFactory
 
 object KeycloakConfig {
-  case class Auth(url: String, clientId: String, clientSecret: String, realm: String)
+  /** The admin-cli client of the realm (Keycloak admin API). */
+  case class Admin(url: String, clientId: String, clientSecret: String, realm: String)
 
-  case class Configuration(auth: Auth)
+  /** What the token check expects: the issuer, where the keys are fetched from and the audience. */
+  case class TokenCheck(issuer: String, jwksUrl: String, audience: String)
 
+  /** The one load of the configuration, also for the actor system. */
   val config: Config = ConfigFactory.load()
 
-  def keycloakAdminConfig: Configuration = adminConfigFrom(config)
+  def keycloakAdminConfig: Admin = adminConfigFrom(config)
 
   // The admin-cli client secret has no default; fail fast when it is missing or empty.
-  private[ourproject] def adminConfigFrom(c: Config): Configuration = {
+  private[ourproject] def adminConfigFrom(c: Config): Admin = {
     val secret = if (c.hasPath("keycloak.secret")) c.getString("keycloak.secret").trim else ""
     if (secret.isEmpty) {
       val msg = "KEYCLOAK_ADMIN_CLI_SECRET is not set (keycloak.secret): the admin-cli client secret is required"
       LoggerFactory.getLogger(getClass).error(msg)
       throw new IllegalStateException(msg)
     }
-    Configuration(
-      Auth(
-        url = c.getString("keycloak.url"),
-        clientId = c.getString("keycloak.clientId"),
-        clientSecret = secret,
-        realm = c.getString("keycloak.realm")
-      )
+    Admin(
+      url = c.getString("keycloak.url"),
+      clientId = c.getString("keycloak.clientId"),
+      clientSecret = secret,
+      realm = c.getString("keycloak.realm")
     )
   }
 
@@ -42,12 +43,15 @@ object KeycloakConfig {
     }
   }
 
-  def keycloakJWTConfig: Configuration = Configuration(
-    Auth(
-      url = config.getString("keycloakAuthenticator.url"),
-      clientId = config.getString("keycloakAuthenticator.clientId"),
-      clientSecret = "",
-      realm = config.getString("keycloakAuthenticator.realm")
-    )
-  )
+  def tokenCheckConfig: TokenCheck = tokenCheckFrom(config)
+
+  private[ourproject] def tokenCheckFrom(c: Config): TokenCheck = {
+    val issuer = s"${c.getString("keycloakAuthenticator.url").stripSuffix("/")}/realms/${c.getString("keycloakAuthenticator.realm")}"
+    // The JWKS URL can differ from the issuer: in prod the issuer must be the public Keycloak URL (iss check), while
+    // the keys are fetched inside the cluster (load balancer hairpin, ingress TLS). Without it, derived from the issuer.
+    val jwksUrl =
+      if (c.hasPath("keycloakAuthenticator.jwksUrl")) c.getString("keycloakAuthenticator.jwksUrl")
+      else s"$issuer/protocol/openid-connect/certs"
+    TokenCheck(issuer, jwksUrl, c.getString("keycloakAuthenticator.clientId"))
+  }
 }
