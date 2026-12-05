@@ -6,6 +6,8 @@ import com.typesafe.config.{Config, ConfigFactory}
 import org.slf4j.bridge.SLF4JBridgeHandler
 import org.slf4j.{Logger, LoggerFactory}
 
+import java.util.Locale
+
 // The one logging setup of the service (eegfaktura-dev logging concept W-261008-ca2): every line goes through
 // logback.xml and the EcsEncoder there - the application's SLF4J loggers and Pekko's (Slf4jLogger, see `pekkoLogging`).
 //
@@ -29,9 +31,9 @@ object LogSettings {
   val Formats: Set[String] = Set("json", "text")
 
   /** The logback level name for a LOG_LEVEL value, None when it is not one of the allowed values. */
-  def parseLevel(value: String): Option[String] = Levels.get(value.trim.toLowerCase)
+  def parseLevel(value: String): Option[String] = Levels.get(value.trim.toLowerCase(Locale.ROOT))
 
-  def parseFormat(value: String): Option[String] = Some(value.trim.toLowerCase).filter(Formats)
+  def parseFormat(value: String): Option[String] = Some(value.trim.toLowerCase(Locale.ROOT)).filter(Formats)
 
   /** The value of a variable; unset and empty are the same (None). */
   private def valueOf(env: Map[String, String], name: String): Option[String] = env.get(name).filter(_.trim.nonEmpty)
@@ -66,10 +68,11 @@ object LogSettings {
    * levels stay as they are (INFO): they deliberately do not follow LOG_LEVEL, because gRPC's FINE lines dump the
    * frames of its calls.
    */
-  def bridgeJavaUtilLogging(): Unit = {
-    SLF4JBridgeHandler.removeHandlersForRootLogger()
-    SLF4JBridgeHandler.install()
-  }
+  def bridgeJavaUtilLogging(): Unit =
+    if (!SLF4JBridgeHandler.isInstalled) { // once only, or each line would come twice
+      SLF4JBridgeHandler.removeHandlersForRootLogger()
+      SLF4JBridgeHandler.install()
+    }
 
   /**
    * Pekko logs through SLF4J and leaves the level decision to logback; this goes over the application.conf (also

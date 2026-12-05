@@ -14,6 +14,15 @@ class LogSettingsSpec extends AnyWordSpec with Matchers {
     "refuse anything else" in {
       Seq("", "off", "all", "verbose", "inf").flatMap(LogSettings.parseLevel) shouldBe empty
     }
+
+    "read upper-case values independently of the JVM's locale" in {
+      val previous = java.util.Locale.getDefault
+      java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr")) // I -> ı in Turkish
+      try {
+        LogSettings.parseLevel("INFO") shouldBe Some("INFO")
+        LogSettings.parseFormat("JSON") shouldBe Some("json")
+      } finally java.util.Locale.setDefault(previous)
+    }
   }
 
   "validate" should {
