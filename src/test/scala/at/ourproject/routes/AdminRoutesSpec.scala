@@ -34,11 +34,17 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
     case _ => Future.successful(None)
   }
 
-  // the backend accepts every update
+  // the backend's answer to every update; accepted unless a test says otherwise
+  @volatile private var answer: AdminService.Command = AdminService.MessageUpdateOk
   private val admin = testKit.spawn(Behaviors.receiveMessage[AdminService.Command] {
-    case AdminService.MessageUpdate(_, replyTo) => replyTo ! AdminService.MessageUpdateOk; Behaviors.same
+    case AdminService.MessageUpdate(_, replyTo) => replyTo ! answer; Behaviors.same
     case _ => Behaviors.same
   })
+
+  private def answering[T](reply: AdminService.Command)(test: => T): T = {
+    answer = reply
+    try test finally answer = AdminService.MessageUpdateOk
+  }
 
   private val meter = EegMeteringPoint("TE100002", "AT0030000000000000000000000000001", "CONSUMPTION", "ACTIVE", None, "p-1",
     "ACTIVE", None, None)
@@ -96,6 +102,30 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
 
     "answer 404 when the metering point is not found" in {
       post(daos(None, None), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.NotFound
+    }
+  }
+
+  "a refused or failed update" should {
+    "answer with the backend's error status, on both routes" in {
+      answering(AdminService.MessageUpdateFail(404, "participant unknown")) {
+        post(daos(Some(participant), Some(meter)), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.NotFound
+        post(daos(Some(participant), Some(meter)), "/admin/master/update/participant", participantUpdate)._1 shouldBe StatusCodes.NotFound
+      }
+      answering(AdminService.MessageUpdateFail(400, "invalid value")) {
+        post(daos(Some(participant), None), "/admin/master/update/participant", participantUpdate)._1 shouldBe StatusCodes.BadRequest
+      }
+    }
+
+    "answer 500 when the call failed, or the backend's status is no error status" in {
+      answering(AdminService.MessageUpdateFail(500, "backend down", Some(new RuntimeException("backend down")))) {
+        post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.InternalServerError
+      }
+      answering(AdminService.MessageUpdateFail(202, "accepted?")) {
+        post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.InternalServerError
+      }
+      answering(AdminService.MessageUpdateFail(799, "unknown")) {
+        post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.InternalServerError
+      }
     }
   }
 

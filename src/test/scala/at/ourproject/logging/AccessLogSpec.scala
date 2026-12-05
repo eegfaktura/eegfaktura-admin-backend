@@ -55,9 +55,9 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
     case _ => Behaviors.same
   })
 
-  // the backend refuses every master-data update (no database needed: the route answers 400)
+  // the backend refuses every master-data update (no database needed: the route answers with the backend's 400)
   private val admin = testKit.spawn(Behaviors.receiveMessage[AdminService.Command] {
-    case AdminService.MessageUpdate(_, replyTo) => replyTo ! AdminService.MessageUpdateFail(501, "refused"); Behaviors.same
+    case AdminService.MessageUpdate(_, replyTo) => replyTo ! AdminService.MessageUpdateFail(400, "refused"); Behaviors.same
     case _ => Behaviors.same
   })
 
@@ -297,7 +297,7 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
     "carry request id, tenant and the exception on the route's error line after an actor's answer" in LogCapture("ROOT") { all =>
       val response = callRequest(post("/admin/master/update",
         """{"updateClass":"EEG","tenant":"rc100200","participantId":null,"meteringPoint":null,"value":{}}"""), "req-admin")
-      response.status.intValue shouldBe 400
+      response.status.intValue shouldBe 500
       val line = lines(all, "Message Update Failed").find(_.get("request.id").contains("req-admin"))
       line should not be empty
       line.get("tenant.id") shouldBe "RC100200"

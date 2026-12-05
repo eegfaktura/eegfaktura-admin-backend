@@ -2,7 +2,7 @@ package at.ourproject.routes
 
 import org.apache.pekko.actor.typed.scaladsl.AskPattern.Askable
 import org.apache.pekko.actor.typed.{ActorRef, ActorSystem, Scheduler}
-import org.apache.pekko.http.scaladsl.model.StatusCodes
+import org.apache.pekko.http.scaladsl.model.{StatusCode, StatusCodes}
 import org.apache.pekko.http.scaladsl.server.Directives._
 import org.apache.pekko.http.scaladsl.server.Route
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
@@ -48,49 +48,41 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
       case None => complete(StatusCodes.NotFound)
     }
 
+  // A POST with an update: the backend applies it, then `readBack` answers. A refused or failed update answers with the
+  // status the backend or the call gave (an error status; anything else as 500).
+  private def update(readBack: UpdateMessage => Route): Route =
+    pathEndOrSingleSlash {
+      post {
+        AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
+          onSuccess(admin.ask[AdminService.Command](ref => AdminService.MessageUpdate(updateMsg, ref))) {
+            case AdminService.MessageUpdateOk => readBack(updateMsg)
+            case AdminService.MessageUpdateFail(status, reason, cause) =>
+              log.error("Message Update Failed - {}", reason, cause.orNull)
+              complete(AdminRoutes.errorStatus(status))
+          }
+        }
+      }
+    }
+
   private val adminRoutes = concat(
     pathPrefix("admin") {
       KeycloakJwtAuthenticator.authenticated(akkaAuthenticator) { user: AuthenticatedUser =>
         RoleDirectives.requireSuperuser(user) {
         AccessLog.path("master", "update") {
-          pathEndOrSingleSlash {
-            post {
-              AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
-                val processFuture: Future[AdminService.Command] = admin.ask(
-                  ref => AdminService.MessageUpdate(updateMsg, ref)
-                )(timeout, scheduler).mapTo[AdminService.Command]
-                onSuccess(processFuture) {
-                  case AdminService.MessageUpdateOk =>
-                    found(daos.meteringRepository.getMeteringPoint(updateMsg.tenant, updateMsg.participantId.getOrElse(""), updateMsg.meteringPoint.getOrElse("")))
-                  case AdminService.MessageUpdateFail(_, reason, cause) =>
-                    log.error("Message Update Failed - {}", reason, cause.orNull)
-                    complete(StatusCodes.BadRequest)
-                }
-              }
-            }
-          }
+          update(m => found(daos.meteringRepository.getMeteringPoint(m.tenant, m.participantId.getOrElse(""), m.meteringPoint.getOrElse(""))))
         } ~
         AccessLog.path("master", "update", "participant") {
-          pathEndOrSingleSlash {
-            post {
-              AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
-                val processFuture: Future[AdminService.Command] = admin.ask(
-                  ref => AdminService.MessageUpdate(updateMsg, ref)
-                )(timeout, scheduler).mapTo[AdminService.Command]
-                onSuccess(processFuture) {
-                  case AdminService.MessageUpdateOk =>
-                    found(daos.participantRepository.getById(updateMsg.participantId.getOrElse("")))
-                  case AdminService.MessageUpdateFail(_, reason, cause) =>
-                    log.error("Message Update Failed - {}", reason, cause.orNull)
-                    complete(StatusCodes.BadRequest)
-                }
-              }
-            }
-          }
+          update(m => found(daos.participantRepository.getById(m.participantId.getOrElse(""))))
         }
               }
       }
     }
   )
   override def route: Route = adminRoutes
+}
+
+object AdminRoutes {
+  /** The HTTP status of a refused or failed update: the given one if it is a client or server error, else 500. */
+  def errorStatus(status: Int): StatusCode =
+    StatusCodes.getForKey(status).filter(_.isFailure).getOrElse(StatusCodes.InternalServerError)
 }
