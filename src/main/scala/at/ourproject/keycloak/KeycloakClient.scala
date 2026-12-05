@@ -12,8 +12,8 @@ import java.util.Locale
 import scala.util.control.NonFatal
 
 class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends KeycloakAccounts {
-  private def realm: RealmResource = keycloakAdminClient.realm(realmName)
-  private def users: UsersResource = realm.users()
+  protected def realm: RealmResource = keycloakAdminClient.realm(realmName)
+  protected def users: UsersResource = realm.users()
 
   import scala.jdk.CollectionConverters._
 
@@ -175,11 +175,11 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
           sendUpdatePasswordMail(userResource)
         }
       } catch {
-        case NonFatal(e) => log.warn("Could not read the credentials of the user, left unchanged", e)
+        case e @ (NonFatal(_) | _: LinkageError) => log.warn("Could not read the credentials of the user, left unchanged", e)
       }
     } catch {
       case e: IllegalStateException => throw e
-      case NonFatal(e) =>
+      case e @ (NonFatal(_) | _: LinkageError) =>
         log.error("Configuring the Keycloak user failed", e)
         throw new RuntimeException(s"Cannot configure user: ${e.getMessage}", e)
     }
@@ -231,7 +231,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
     try {
       userResource.executeActionsEmail(List("UPDATE_PASSWORD").asJava)
     } catch {
-      case NonFatal(e) => log.warn("Could not send the set-password mail to the user", e)
+      case e @ (NonFatal(_) | _: LinkageError) => log.warn("Could not send the set-password mail to the user", e)
     }
   }
 
@@ -256,7 +256,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
     try {
       realm.groups().groups().asScala.toList
     } catch {
-      case NonFatal(e) => throw new RuntimeException(e)
+      case e @ (NonFatal(_) | _: LinkageError) => throw new RuntimeException(e)
     }
   }
 }

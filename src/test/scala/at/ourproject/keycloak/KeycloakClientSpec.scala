@@ -50,6 +50,59 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     }
   }
 
+  // A broken classpath (platform#190) surfaces as a LinkageError from the admin client; it has to end up as before
+  // (an error of the account, not an exception that leaves the per-account Try of RegisterService).
+  "a LinkageError from the Keycloak admin client" should {
+    import java.lang.reflect.{InvocationHandler, Method, Proxy}
+    import org.keycloak.admin.client.resource.{RealmResource, UserResource, UsersResource}
+
+    def proxy[T](iface: Class[T])(answer: String => AnyRef): T =
+      Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
+        override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef = answer(m.getName)
+      }).asInstanceOf[T]
+
+    val broken = new NoClassDefFoundError("org/jboss/resteasy/Missing")
+    val person = KeycloakClient.User(None, "Maria", "Muster", "a@test.local", None)
+
+    // a verified account without a community; the other calls of configureUser answer nothing
+    def userResource(failing: String): UserResource = proxy(classOf[UserResource]) {
+      case `failing` => throw broken
+      case "toRepresentation" =>
+        val u = new UserRepresentation()
+        u.setEmailVerified(true)
+        u
+      case "groups" | "credentials" => java.util.List.of()
+      case _ => null
+    }
+
+    def client(onUsers: UsersResource, onRealm: RealmResource = null) = new KeycloakClient(null, null) {
+      override protected def users: UsersResource = onUsers
+      override protected def realm: RealmResource = onRealm
+    }
+
+    "be an error of the account when configuring it fails" in {
+      val kc = client(proxy(classOf[UsersResource]) { case "get" => throw broken })
+      val e = the[RuntimeException] thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
+      e.getCause shouldBe broken
+    }
+
+    "leave the account as it is when its credentials cannot be read" in {
+      val kc = client(proxy(classOf[UsersResource]) { case "get" => userResource("credentials") })
+      noException should be thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
+    }
+
+    "not fail the account when the set-password mail cannot be sent" in {
+      val kc = client(proxy(classOf[UsersResource]) { case "get" => userResource("executeActionsEmail") })
+      noException should be thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
+    }
+
+    "be a RuntimeException when the groups are read" in {
+      val kc = client(null, proxy(classOf[RealmResource]) { case "groups" => throw broken })
+      val e = the[RuntimeException] thrownBy kc.getGroups
+      e.getCause shouldBe broken
+    }
+  }
+
   "buildUsername" should {
     "take 6 characters of the last name and 2 of the first name" in {
       client.buildUsername("Maria", "Mustermann") shouldBe "MusterMa"
