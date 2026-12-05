@@ -52,8 +52,10 @@ sbt Docker/publishLocal
 docker run --rm -p 8085:8085 -v "$(pwd)/application.conf:/conf/application.conf" \
   -e KEYCLOAK_URL=... -e KEYCLOAK_REALM=... -e KEYCLOAK_AUDIENCE=... -e KEYCLOAK_ADMIN_CLI_SECRET=... \
   -e DATABASE_USER=... -e DATABASE_PASSWORD=... \
-  ghcr.io/vfeeg-development/eeg-registration-backend:0.2.10-SNAPSHOT
+  ghcr.io/vfeeg-development/eeg-registration-backend:<version>
 ```
+
+`<version>` is the tag `sbt Docker/publishLocal` prints for the image (`docker images` lists it).
 
 The image starts with `-Dconfig.file=/conf/application.conf` itself (its `CMD`): do not add arguments after the image
 name, they replace that command and the container does not start. The mounted file must exist (an empty one is
