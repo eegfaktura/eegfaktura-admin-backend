@@ -8,6 +8,8 @@ import org.keycloak.admin.client.{CreatedResponseUtil, Keycloak, KeycloakBuilder
 import org.keycloak.representations.idm.{CredentialRepresentation, GroupRepresentation, UserRepresentation}
 import org.slf4j.{Logger, LoggerFactory}
 
+import java.util.Locale
+
 class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
   private def realm: RealmResource = keycloakAdminClient.realm(config.auth.realm)
   private def users: UsersResource = realm.users()
@@ -45,7 +47,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
     s"$firstname${lastname.take(2)}"
 
   def createUser(user: User, tenant: String, userGroups: List[GroupRepresentation]): Unit = {
-    log.info(s"Create Keycloak-User for tenant ${tenant.toUpperCase()}")
+    log.info(s"Create Keycloak-User for tenant ${tenant.toUpperCase(Locale.ROOT)}")
 
     try {
       val userRepresentation = new UserRepresentation()
@@ -54,7 +56,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
       userRepresentation.setFirstName(user.firstName)
       userRepresentation.setLastName(user.lastName)
       userRepresentation.setEmail(user.email)
-      userRepresentation.setAttributes(Map("tenant" -> List(KeycloakClient.tenantAttribute(List(tenant.toUpperCase()))).asJava).asJava)
+      userRepresentation.setAttributes(Map("tenant" -> List(KeycloakClient.tenantAttribute(List(tenant.toUpperCase(Locale.ROOT)))).asJava).asJava)
 
       // The e-mail is checked before; a conflict here is a username another person already has
       // (same name prefix): try the next candidate. A username given by the operator is used as it is.
@@ -120,7 +122,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
       val userResource = users.get(userId)
       val user = userResource.toRepresentation
 
-      log.info(s"Configure Keycloak-User for tenant ${tenant.toUpperCase()}")
+      log.info(s"Configure Keycloak-User for tenant ${tenant.toUpperCase(Locale.ROOT)}")
 
       // Users can change their own e-mail: an account with an unconfirmed address could have taken the address of
       // the person meant here and would get the community. Only a confirmed address is linked (platform#166).
@@ -156,7 +158,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, config: Configuration) {
 
       // Before the password: update() with this representation would drop the required action UPDATE_PASSWORD
       // that resetPassword adds.
-      userResource.update(addTenantToUserResource(user, tenant.toUpperCase()))
+      userResource.update(addTenantToUserResource(user, tenant.toUpperCase(Locale.ROOT)))
 
       val groups = userResource.groups()
       userGroups.foreach(g => if (!groups.contains(g)) userResource.joinGroup(g.getId))
