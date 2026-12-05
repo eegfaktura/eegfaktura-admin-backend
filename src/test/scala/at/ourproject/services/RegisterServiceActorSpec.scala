@@ -134,9 +134,11 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
   /**
    * Keycloak without Keycloak: a login of `existing` is linked, any other created; `failing` e-mails fail with `failure`,
-   * "member…" gets the refusal of an account with less rights. Records the new accounts (login, tenant) and the linked tenants.
+   * `refusing` e-mails get the refusal of an account with less rights, the accounts of `brokenTenants` cannot be listed.
+   * Records the new accounts (login, tenant) and the linked tenants.
    */
   private class FakeAccounts(existing: Set[String] = Set.empty, failing: String => Boolean = _ => false,
+                             refusing: String => Boolean = _ => false, brokenTenants: Set[String] = Set.empty,
                              failure: => Throwable = new RuntimeException("keycloak down")) extends KeycloakAccounts {
     val created = new ConcurrentLinkedQueue[(KeycloakClient.User, String)]()
     val linked = new ConcurrentLinkedQueue[String]()
@@ -144,11 +146,11 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     override def ensureAccount(tenant: String, user: KeycloakClient.User,
                                userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): AccountStatus.Value =
       if (failing(user.email)) throw failure
-      else if (user.email.startsWith("member")) throw new KeycloakClient.AccountRefused(KeycloakClient.LessRights)
+      else if (refusing(user.email)) throw new KeycloakClient.AccountRefused(KeycloakClient.LessRights)
       else if (existing.contains(user.email)) { linked.add(tenant); AccountStatus.linked }
       else { created.add(user -> tenant); AccountStatus.created }
     override def listAccounts(tenant: String): List[KeycloakClient.AccountView] =
-      if (tenant == "BROKEN") throw new RuntimeException("keycloak down")
+      if (brokenTenants.contains(tenant)) throw new RuntimeException("keycloak down")
       else List(KeycloakClient.AccountView("ottan", "Anna", "Ott", "anna@test.local", enabled = true, passwordPending = true))
   }
 
@@ -404,7 +406,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     }
 
     "reply 400 for invalid input or a missing tenant, 500 when Keycloak fails" in {
-      val service = testKit.spawn(RegisterService(new FakeAccounts(failing = Set("fails@test.local"))))
+      val service = testKit.spawn(RegisterService(new FakeAccounts(failing = Set("fails@test.local"), refusing = Set("member@test.local"))))
       val probe = testKit.createTestProbe[Command]()
 
       service ! AddAccount("TE100002", AccountUser("", "Account", "x@test.local"), probe.ref)
@@ -424,7 +426,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
   "ListAccounts" should {
     "reply with the accounts, or 500 when Keycloak fails" in {
-      val service = testKit.spawn(RegisterService(new FakeAccounts()))
+      val service = testKit.spawn(RegisterService(new FakeAccounts(brokenTenants = Set("BROKEN"))))
       val probe = testKit.createTestProbe[Command]()
 
       service ! ListAccounts("TE100002", probe.ref)
@@ -488,7 +490,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
   "the error lines" should {
     "carry the exception, but not its text in the message" in {
-      val service = testKit.spawn(RegisterService(new FakeAccounts()))
+      val service = testKit.spawn(RegisterService(new FakeAccounts(brokenTenants = Set("BROKEN"))))
       val probe = testKit.createTestProbe[Command]()
 
       LoggingTestKit.error[RuntimeException]
@@ -513,7 +515,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     }
 
     "keep the fields of the request the message was created in, in the actor" in {
-      val service = testKit.spawn(RegisterService(new FakeAccounts()))
+      val service = testKit.spawn(RegisterService(new FakeAccounts(brokenTenants = Set("BROKEN"))))
       val probe = testKit.createTestProbe[Command]()
 
       LoggingTestKit.error[RuntimeException].withMdc(RequestFields).expect {
