@@ -17,8 +17,7 @@ object RouteCalls {
   /** Any token is a superuser; without a token the call is refused. */
   val superuser: Credentials => Future[Option[AuthenticatedUser]] = {
     case _: Credentials.Provided =>
-      Future.successful(Some(AuthenticatedUser("sub", None, Map("realm_access" ->
-        java.util.Map.of("roles", java.util.List.of(RoleDirectives.SuperuserRole))))))
+      Future.successful(Some(AuthenticatedUser("sub", None, None, Set(RoleDirectives.SuperuserRole))))
     case _ => Future.successful(None)
   }
 

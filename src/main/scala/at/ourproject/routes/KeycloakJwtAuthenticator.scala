@@ -17,13 +17,14 @@ import java.net.URL
 import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
 
-case class AuthenticatedUser(subject: String, preferredUsername: Option[String], claims: Map[String, Any])
+/** What the routes read of a valid token: the client (azp, for the access line) and the realm roles. */
+case class AuthenticatedUser(subject: String, preferredUsername: Option[String], azp: Option[String], realmRoles: Set[String])
 
 object KeycloakJwtAuthenticator {
   /** The token check of every protected route; puts the token's client (azp) into the access line. */
   def authenticated(authenticator: Credentials => Future[Option[AuthenticatedUser]]): Directive1[AuthenticatedUser] =
     authenticateOAuth2Async(realm = "keycloak", authenticator = authenticator).flatMap { user =>
-      AccessLog.client(user.claims.get("azp").map(String.valueOf)).tflatMap(_ => provide(user))
+      AccessLog.client(user.azp).tflatMap(_ => provide(user))
     }
 }
 
@@ -77,8 +78,16 @@ class KeycloakJwtAuthenticator(jwksUrl: String, expectedIssuer: String, expected
   private def claimsToUser(claims: JWTClaimsSet): AuthenticatedUser = {
     val subject = Option(claims.getSubject).getOrElse("")
     val preferredUsername = Option(claims.getStringClaim("preferred_username"))
-    val allClaims = Option(claims.getClaims).map(_.asScala.toMap).getOrElse(Map.empty).view.mapValues(_.asInstanceOf[Any]).toMap
-    AuthenticatedUser(subject, preferredUsername, allClaims)
+    val azp = Option(claims.getClaim("azp")).map(String.valueOf)
+    // realm_access.roles; anything else than an object with a list gives no role
+    val realmRoles = claims.getClaim("realm_access") match {
+      case access: java.util.Map[_, _] => access.get("roles") match {
+        case roles: java.util.List[_] => roles.asScala.map(String.valueOf).toSet
+        case _ => Set.empty[String]
+      }
+      case _ => Set.empty[String]
+    }
+    AuthenticatedUser(subject, preferredUsername, azp, realmRoles)
   }
 
   // for authenticateOAuth2Async

@@ -6,7 +6,6 @@ import org.apache.pekko.http.scaladsl.server.{Directive, Directive0}
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
 
 import scala.concurrent.Future
-import scala.jdk.CollectionConverters._
 
 /**
  * Rollenpruefung fuer die Admin-API.
@@ -29,15 +28,7 @@ object RoleDirectives {
 
   val SuperuserRole = "superuser"
 
-  def hasRealmRole(user: AuthenticatedUser, role: String): Boolean =
-    user.claims.get("realm_access") match {
-      case Some(m: java.util.Map[_, _]) =>
-        m.asInstanceOf[java.util.Map[String, Any]].get("roles") match {
-          case roles: java.util.List[_] => roles.asScala.map(_.toString).contains(role)
-          case _                        => false
-        }
-      case _ => false
-    }
+  def hasRealmRole(user: AuthenticatedUser, role: String): Boolean = user.realmRoles.contains(role)
 
   /** The guard of every protected route of this service: a valid token with the realm role `superuser`. */
   def superuserOnly(authenticator: Credentials => Future[Option[AuthenticatedUser]]): Directive0 =

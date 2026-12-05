@@ -86,6 +86,18 @@ class KeycloakJwtAuthenticatorSpec extends AnyWordSpecLike with Matchers with Be
       user.map(_.subject) shouldBe Some("user-1")
       user.flatMap(_.preferredUsername) shouldBe Some("user")
     }
+    "read the client and the realm roles of the token" in {
+      val token = sign(goodClaims.claim("azp", "at.ourproject.vfeeg.admin")
+        .claim("realm_access", java.util.Map.of("roles", java.util.List.of("superuser", "EEG_ADMIN"))).build())
+      val user = authenticate(token)
+      user.flatMap(_.azp) shouldBe Some("at.ourproject.vfeeg.admin")
+      user.map(_.realmRoles) shouldBe Some(Set("superuser", "EEG_ADMIN"))
+    }
+    "give no role for a token without realm_access or with a malformed one" in {
+      authenticate(goodToken()).map(_.realmRoles) shouldBe Some(Set.empty[String])
+      authenticate(sign(goodClaims.claim("realm_access", "superuser").build())).map(_.realmRoles) shouldBe Some(Set.empty[String])
+      authenticate(sign(goodClaims.claim("realm_access", java.util.Map.of("roles", "superuser")).build())).map(_.realmRoles) shouldBe Some(Set.empty[String])
+    }
     "reject the issuer in another case (compared exactly, as backend and filestore do)" in {
       rejects(sign(goodClaims.issuer(issuer.toUpperCase).build()))
     }
