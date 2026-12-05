@@ -9,8 +9,7 @@ import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import org.apache.pekko.util.Timeout
 import at.ourproject.dao.Dao
 import at.ourproject.logging.AccessLog
-import at.ourproject.routes.UpdateClassEnum.UpdateClassEnum
-import at.ourproject.services.AdminService
+import at.ourproject.services.{AdminService, UpdateMessage}
 import com.github.pjfanning.pekkohttpcirce.FailFastCirceSupport._
 import io.circe.generic.auto._
 import io.circe.{Decoder, Encoder}
@@ -18,26 +17,11 @@ import org.slf4j.{Logger, LoggerFactory}
 
 import scala.concurrent.{ExecutionContext, Future}
 
-object UpdateClassEnum extends Enumeration {
-  type UpdateClassEnum = Value
-
-  implicit val decoder: Decoder[Value] = Decoder.decodeEnumeration(this)
-  implicit val encoder: Encoder[Value] = Encoder.encodeEnumeration(this)
-
-  val PROCESSSTATUS: UpdateClassEnum.Value = Value("PROCESSSTATUS")
-  val INACTIVESINCE: UpdateClassEnum.Value = Value("INACTIVESINCE")
-  val ACTIVESINCE: UpdateClassEnum.Value = Value("ACTIVESINCE")
-  val PARTICIPANT: UpdateClassEnum.Value = Value("PARTICIPANT")
-  val EEG: UpdateClassEnum.Value = Value("EEG")
-}
-
-case class UpdateMessage(updateClass: UpdateClassEnum, tenant: String, participantId: Option[String], meteringPoint: Option[String], value: Map[String, String])
-
 class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[AuthenticatedUser]], admin: ActorRef[AdminService.Command]) (implicit val system: ActorSystem[_], val ex: ExecutionContext) extends Router {
   private implicit val timeout: Timeout = Router.askTimeout(system)
   implicit val scheduler: Scheduler = system.scheduler
 
-  import at.ourproject.json.JsonFormater._
+  import at.ourproject.json.JsonFormatter._
 
   val log: Logger = LoggerFactory.getLogger(getClass)
 

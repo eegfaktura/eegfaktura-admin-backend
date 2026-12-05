@@ -11,7 +11,6 @@ package at.ourproject;
 service RegisterEegService {
   rpc register (RegisterEegRequest) returns (RegisteredEegReply) {}
   rpc eegExists (EegRequest) returns (EegResponse) {}
-//  rpc updateEeg (UpdateEegRequest) returns (EegResponse) {}
 }
 
 message EegRequest {
@@ -22,7 +21,7 @@ message EegResponse {
   bool exists = 1;
 }
 
-// The request message containing the user's name.
+// The data of a new community, as the backend stores it.
 message RegisterEegRequest {
   enum EEG_LEGAL{
     verein = 0;
@@ -77,7 +76,7 @@ message RegisterEegRequest {
   bool online = 23;
 }
 
-// The response message containing the greetings
+// The result of the registration: status (201 created, 409 exists).
 message RegisteredEegReply {
   uint32 status = 1;
 }

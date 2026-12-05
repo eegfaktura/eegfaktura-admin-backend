@@ -1,7 +1,7 @@
 package at.ourproject.services
 
 import at.ourproject.admin.{AdminEegService, AdminEegServiceHandler, UpdateEegReply, UpdateEegRequest}
-import at.ourproject.routes.{UpdateClassEnum, UpdateMessage}
+import at.ourproject.services.{UpdateClassEnum, UpdateMessage}
 import at.ourproject.services.AdminService._
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko.actor.testkit.typed.scaladsl.ActorTestKit

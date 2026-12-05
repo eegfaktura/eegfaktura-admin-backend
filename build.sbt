@@ -42,7 +42,7 @@ lazy val root = (project in file("."))
     ) ++ jacksonFamily ++ grpcFamily,
 
     libraryDependencies ++= Seq(
-      scalaTest, streamTestkit, pekkoTestkit,
+      scalaTest, pekkoTestkit,
     ).map(_ % Test),
 
     // One forked JVM, suites one after another (as eda-xp): the log tests attach appenders to the one logback context

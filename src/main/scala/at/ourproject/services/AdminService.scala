@@ -4,10 +4,25 @@ import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.actor.typed.{ActorRef, ActorSystem, Behavior}
 import org.apache.pekko.grpc.GrpcClientSettings
 import at.ourproject.admin.{AdminEegServiceClient, UpdateEegRequest}
-import at.ourproject.routes.{UpdateClassEnum, UpdateMessage}
+import io.circe.{Decoder, Encoder}
 
 import scala.concurrent.ExecutionContext
 import scala.util.{Failure, Success}
+
+object UpdateClassEnum extends Enumeration {
+  type UpdateClassEnum = Value
+
+  implicit val decoder: Decoder[Value] = Decoder.decodeEnumeration(this)
+  implicit val encoder: Encoder[Value] = Encoder.encodeEnumeration(this)
+
+  val PROCESSSTATUS: UpdateClassEnum.Value = Value("PROCESSSTATUS")
+  val INACTIVESINCE: UpdateClassEnum.Value = Value("INACTIVESINCE")
+  val ACTIVESINCE: UpdateClassEnum.Value = Value("ACTIVESINCE")
+  val PARTICIPANT: UpdateClassEnum.Value = Value("PARTICIPANT")
+  val EEG: UpdateClassEnum.Value = Value("EEG")
+}
+
+case class UpdateMessage(updateClass: UpdateClassEnum.Value, tenant: String, participantId: Option[String], meteringPoint: Option[String], value: Map[String, String])
 
 object AdminService {
 
