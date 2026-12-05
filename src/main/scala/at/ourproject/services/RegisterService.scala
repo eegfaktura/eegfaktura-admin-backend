@@ -168,16 +168,16 @@ object RegisterService {
   def login(user: AccountUser): User = User(None, user.firstname, user.lastname, user.email, None)
 
   /** Set up the logins; a failure becomes a result, not an exception. The groups are read once. */
-  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[AccountResult] =
-    setupOutcomes(accounts, tenant, users).map(_.result)
+  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[AccountResult] = {
+    lazy val userGroups = accountGroups(accounts)
+    users.map(user => setupAccount(accounts, tenant, user, userGroups).result)
+  }
+
+  private def accountGroups(accounts: KeycloakAccounts) =
+    accounts.getGroups.filter(g => AccountGroups.contains(g.getName))
 
   /** The result of one login; refused: Keycloak refused it on purpose (the operator has to clear it there). */
   private case class Outcome(result: AccountResult, refused: Boolean = false)
-
-  private def setupOutcomes(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[Outcome] = {
-    lazy val userGroups = accounts.getGroups.filter(g => AccountGroups.contains(g.getName))
-    users.map(user => setupAccount(accounts, tenant, user, userGroups))
-  }
 
   private def setupAccount(accounts: KeycloakAccounts, tenant: String, user: User,
                            userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): Outcome =
@@ -279,7 +279,7 @@ object RegisterService {
             replyTo ! AddAccountResponse(400, AccountResult(user.email, FailedStatus, "EEG fehlt oder ungültig"))
 
           case AddAccount(tenant, user, replyTo) =>
-            val outcome = setupOutcomes(accounts, validTenant(tenant).get, List(login(user))).head
+            val outcome = setupAccount(accounts, validTenant(tenant).get, login(user), accountGroups(accounts))
             val status = if (outcome.result.status != FailedStatus) 200
               else if (invalidAccount(user).isDefined) 400
               else if (outcome.refused) 409 else 500
