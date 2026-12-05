@@ -4,7 +4,7 @@ import com.nimbusds.jose.{JWSAlgorithm, JWSHeader}
 import com.nimbusds.jose.crypto.{MACSigner, RSASSASigner}
 import com.nimbusds.jose.jwk.{JWKSet, RSAKey}
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
-import com.nimbusds.jose.jwk.source.RemoteJWKSet
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder
 import com.nimbusds.jose.util.DefaultResourceRetriever
 import com.nimbusds.jwt.{JWTClaimsSet, PlainJWT, SignedJWT}
 import com.sun.net.httpserver.HttpServer
@@ -50,7 +50,7 @@ class KeycloakJwtAuthenticatorSpec extends AnyWordSpecLike with Matchers with Be
     server.start()
     // 5 s instead of the default 500 ms fetch timeouts: a slow first request on a cold runner must not fail a test
     authenticator = new KeycloakJwtAuthenticator(s"http://127.0.0.1:${server.getAddress.getPort}/jwks", issuer, audience,
-      Some(new DefaultResourceRetriever(5000, 5000, RemoteJWKSet.DEFAULT_HTTP_SIZE_LIMIT)))
+      Some(new DefaultResourceRetriever(5000, 5000, JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT)))
   }
 
   override def afterAll(): Unit = if (server != null) server.stop(0)
@@ -86,11 +86,13 @@ class KeycloakJwtAuthenticatorSpec extends AnyWordSpecLike with Matchers with Be
       user.map(_.subject) shouldBe Some("user-1")
       user.flatMap(_.preferredUsername) shouldBe Some("user")
     }
-    "accept the issuer case-insensitively (as the service compares it)" in {
-      authenticate(sign(goodClaims.issuer(issuer.toUpperCase).build())).map(_.subject) shouldBe Some("user-1")
+    "reject the issuer in another case (compared exactly, as backend and filestore do)" in {
+      rejects(sign(goodClaims.issuer(issuer.toUpperCase).build()))
     }
-    // nimbus' own check allows 60 s clock skew; a token expired 30 s ago is only rejected by the
-    // service's zero-tolerance exp check
+    "reject a token without iss" in {
+      rejects(sign(goodClaims.issuer(null).build()))
+    }
+    // nimbus' claims check allows 60 s clock skew by default; the service sets it to zero
     "reject a token expired 30 seconds ago" in {
       rejects(sign(goodClaims.expirationTime(secondsAgo(30)).build()))
     }
