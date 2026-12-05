@@ -23,21 +23,25 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
 
   private val refusal = RegisterService.EegRegisterError(409, RegisterService.eegAlreadyRegistered("te100002", "te100002"))
 
-  // the service's answers; a registration is refused as existing unless a test says otherwise
-  @volatile private var registerReply: RegisterService.Command = refusal
-  @volatile private var pontonReply: RegisterService.Command = RegisterService.PontonRegisterResponse(200, "registered")
+  private val registered = RegisterService.PontonRegisterResponse(200, "registered")
 
-  private val answeringNode: Behavior[RegisterService.Command] = Behaviors.receiveMessage {
-    case RegisterService.RegisterEeg(_, replyTo) =>
-      replyTo ! registerReply
-      Behaviors.same
-    case RegisterService.PontonRegister(_, _, _, replyTo) =>
-      replyTo ! pontonReply
-      Behaviors.same
-    case _ => Behaviors.same
-  }
+  // a node that gives the same answers to every message: no state shared between the tests
+  private def answeringNode(register: RegisterService.Command, ponton: RegisterService.Command): Behavior[RegisterService.Command] =
+    Behaviors.receiveMessage {
+      case RegisterService.RegisterEeg(_, replyTo) =>
+        replyTo ! register
+        Behaviors.same
+      case RegisterService.PontonRegister(_, _, _, replyTo) =>
+        replyTo ! ponton
+        Behaviors.same
+      case _ => Behaviors.same
+    }
 
-  private val routes = new RegistrationRoutes(RouteCalls.superuser, testKit.spawn(answeringNode)).route
+  // a registration is refused as existing unless a test says otherwise
+  private def routesAnswering(register: RegisterService.Command = refusal, ponton: RegisterService.Command = registered) =
+    new RegistrationRoutes(RouteCalls.superuser, testKit.spawn(answeringNode(register, ponton))).route
+
+  private val routes = routesAnswering()
 
   // the real actor: it refuses a static allocation before it calls the backend or Keycloak
   private val serviceRoutes = new RegistrationRoutes(RouteCalls.superuser, testKit.spawn(RegisterService(null))).route
@@ -74,23 +78,20 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
     }
 
     "answer 201 with code, message and the accounts for a registered EEG" in {
-      registerReply = RegisterService.EegRegistered(201, "", List(RegisterService.AccountResult("t@test.local", "created", "")))
-      try {
-        val (status, body) = call(routes, post("/eeg/register", eeg))
-        status shouldBe StatusCodes.Created
-        field[Int](body, "code") shouldBe Right(201)
-        field[List[Json]](body, "accounts").map(_.map(_.hcursor.get[String]("status"))) shouldBe Right(List(Right("created")))
-      } finally registerReply = refusal
+      val created = routesAnswering(register =
+        RegisterService.EegRegistered(201, "", List(RegisterService.AccountResult("t@test.local", "created", ""))))
+      val (status, body) = call(created, post("/eeg/register", eeg))
+      status shouldBe StatusCodes.Created
+      field[Int](body, "code") shouldBe Right(201)
+      field[List[Json]](body, "accounts").map(_.map(_.hcursor.get[String]("status"))) shouldBe Right(List(Right("created")))
     }
 
     "answer 502 with code and message when the backend refused or could not be called" in {
-      registerReply = RegisterService.EegRegisterError(502, "Creating Tenant failed!")
-      try {
-        val (status, body) = call(routes, post("/eeg/register", eeg))
-        status shouldBe StatusCodes.BadGateway
-        field[Int](body, "code") shouldBe Right(502)
-        field[String](body, "message") shouldBe Right("Creating Tenant failed!")
-      } finally registerReply = refusal
+      val failed = routesAnswering(register = RegisterService.EegRegisterError(502, "Creating Tenant failed!"))
+      val (status, body) = call(failed, post("/eeg/register", eeg))
+      status shouldBe StatusCodes.BadGateway
+      field[Int](body, "code") shouldBe Right(502)
+      field[String](body, "message") shouldBe Right("Creating Tenant failed!")
     }
   }
 
@@ -105,13 +106,11 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
 
     "answer with the status of the refusal, which the body still carries" in {
       Seq(400 -> StatusCodes.BadRequest, 502 -> StatusCodes.BadGateway).foreach { case (code, expected) =>
-        pontonReply = RegisterService.PontonRegisterResponse(code, "refused")
-        try {
-          val (status, body) = call(routes, post("/eeg/ponton", ponton))
-          status shouldBe expected
-          field[Int](body, "status") shouldBe Right(code)
-          field[String](body, "message") shouldBe Right("refused")
-        } finally pontonReply = RegisterService.PontonRegisterResponse(200, "registered")
+        val refused = routesAnswering(ponton = RegisterService.PontonRegisterResponse(code, "refused"))
+        val (status, body) = call(refused, post("/eeg/ponton", ponton))
+        status shouldBe expected
+        field[Int](body, "status") shouldBe Right(code)
+        field[String](body, "message") shouldBe Right("refused")
       }
     }
   }
