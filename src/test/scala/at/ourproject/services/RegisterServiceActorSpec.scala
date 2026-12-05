@@ -159,7 +159,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(newUserKeycloak))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), Nil, probe.ref)
+      service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), probe.ref)
 
       probe.expectMessage(10.seconds, contactCreated)
       PontonStub.registered.size shouldBe 1
@@ -172,7 +172,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(newUserKeycloak))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! RegisterEeg(eeg(online = true, PontonCommType.MAIL), Nil, probe.ref)
+      service ! RegisterEeg(eeg(online = true, PontonCommType.MAIL), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegisterError(400, MailNotSupported))
       EegStub.registered.size shouldBe 0
@@ -185,7 +185,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
       val static = eeg(online = false, PontonCommType.NONE)
 
-      service ! RegisterEeg(static.copy(grid = static.grid.copy(allocation = GridAllocationType.STATIC)), Nil, probe.ref)
+      service ! RegisterEeg(static.copy(grid = static.grid.copy(allocation = GridAllocationType.STATIC)), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegisterError(400, StaticAllocationRefused))
       EegStub.registered.size shouldBe 0
@@ -197,9 +197,9 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
       val base = eeg(online = false, PontonCommType.NONE)
 
-      service ! RegisterEeg(base.copy(grid = base.grid.copy(area = GridAreaType.P2P)), Nil, probe.ref)
+      service ! RegisterEeg(base.copy(grid = base.grid.copy(area = GridAreaType.P2P)), probe.ref)
       probe.expectMessage(10.seconds, contactCreated)
-      service ! RegisterEeg(base.copy(grid = base.grid.copy(area = GridAreaType.EVA)), Nil, probe.ref)
+      service ! RegisterEeg(base.copy(grid = base.grid.copy(area = GridAreaType.EVA)), probe.ref)
       probe.expectMessage(10.seconds, contactCreated)
 
       EegStub.registered.toArray(Array.empty[RegisterEegRequest]).map(_.area).toList shouldBe
@@ -212,7 +212,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
       val base = eeg(online = false, PontonCommType.NONE)
 
-      service ! RegisterEeg(base.copy(businessInfo = base.businessInfo.copy(legal = EegLegalType.keine)), Nil, probe.ref)
+      service ! RegisterEeg(base.copy(businessInfo = base.businessInfo.copy(legal = EegLegalType.keine)), probe.ref)
       probe.expectMessage(10.seconds, contactCreated)
 
       EegStub.registered.toArray(Array.empty[RegisterEegRequest]).map(_.legal).toList shouldBe
@@ -231,7 +231,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(kc))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! RegisterEeg(eeg(online = false, PontonCommType.NONE), Nil, probe.ref)
+      service ! RegisterEeg(eeg(online = false, PontonCommType.NONE), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegistered(201, "", List(AccountResult("tester@test.local", "failed", "keycloak down"))))
       created.get shouldBe false
@@ -244,7 +244,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val gea = eeg(online = false, PontonCommType.NONE).copy(tenant = " GC123456-001 ", rcNumber = "GC123456",
         user = UserInfo(username = "kontakt", password = "start123", firstname = "Tester", lastname = "Korrekt", email = "tester@test.local"))
 
-      service ! RegisterEeg(gea, Nil, probe.ref)
+      service ! RegisterEeg(gea, probe.ref)
 
       probe.expectMessage(10.seconds, contactCreated)
       kc.created.toArray.toList shouldBe List(
@@ -264,7 +264,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(kc))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! RegisterEeg(eeg(online = false, PontonCommType.NONE).copy(tenant = "GC123456-001", rcNumber = "GC123456"), Nil, probe.ref)
+      service ! RegisterEeg(eeg(online = false, PontonCommType.NONE).copy(tenant = "GC123456-001", rcNumber = "GC123456"), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegistered(201, "", List(AccountResult("tester@test.local", "linked", ""))))
       configured.toArray.toList shouldBe List("GC123456-001")
@@ -275,7 +275,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(newUserKeycloak))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! RegisterEeg(eeg(online = false, PontonCommType.NONE).copy(tenant = "TE 100002"), Nil, probe.ref)
+      service ! RegisterEeg(eeg(online = false, PontonCommType.NONE).copy(tenant = "TE 100002"), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegisterError(400, "Tenant ungültig"))
       EegStub.registered.size shouldBe 0
@@ -286,7 +286,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(newUserKeycloak))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! RegisterEeg(eeg(online = true, PontonCommType.NONE), Nil, probe.ref)
+      service ! RegisterEeg(eeg(online = true, PontonCommType.NONE), probe.ref)
 
       probe.expectMessage(10.seconds, contactCreated)
       PontonStub.registered.size shouldBe 0
@@ -325,7 +325,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
         AccountUser("Ohne", "Mail", "keine-mail"),
         AccountUser("Neu", "Account", "NEW@test.local"))))
 
-      service ! RegisterEeg(withAccounts, Nil, probe.ref)
+      service ! RegisterEeg(withAccounts, probe.ref)
 
       val reply = probe.expectMessageType[EegRegistered](10.seconds)
       reply.code shouldBe 201
@@ -355,7 +355,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
         val service = testKit.spawn(RegisterService(untouchedKeycloak))
         val probe = testKit.createTestProbe[Command]()
 
-        service ! RegisterEeg(registration, Nil, probe.ref)
+        service ! RegisterEeg(registration, probe.ref)
 
         probe.expectMessage(10.seconds, EegRegisterError(409, eegAlreadyRegistered("te100002", "te100002")))
         PontonStub.registered.size shouldBe 0
@@ -386,7 +386,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
         val service = testKit.spawn(RegisterService(newUserKeycloak))
         val probe = testKit.createTestProbe[Command]()
 
-        service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), Nil, probe.ref)
+        service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), probe.ref)
 
         probe.expectMessage(10.seconds, EegRegisterError(502, "Creating Tenant failed!"))
         PontonStub.registered.size shouldBe 0
@@ -401,7 +401,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
         val service = testKit.spawn(RegisterService(newUserKeycloak))
         val probe = testKit.createTestProbe[Command]()
 
-        service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), Nil, probe.ref)
+        service ! RegisterEeg(eeg(online = true, PontonCommType.KEP), probe.ref)
 
         probe.expectMessage(10.seconds, EegRegisterError(502, "Creating Tenant failed!"))
         PontonStub.registered.size shouldBe 0
@@ -416,7 +416,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
 
       service ! RegisterEeg(eeg(online = false, PontonCommType.NONE).copy(tenant = "TE 100002",
-        accounts = Some(List(AccountUser("Neu", "Account", "new@test.local")))), Nil, probe.ref)
+        accounts = Some(List(AccountUser("Neu", "Account", "new@test.local")))), probe.ref)
 
       probe.expectMessage(10.seconds, EegRegisterError(400, "Tenant ungültig"))
       EegStub.registered.size shouldBe 0
@@ -428,7 +428,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(new AccountKeycloak(existing = Set("linked@test.local"))))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! AddAccount("TE100002", AccountUser("Alt", "Account", "linked@test.local"), AccountGroups, probe.ref)
+      service ! AddAccount("TE100002", AccountUser("Alt", "Account", "linked@test.local"), probe.ref)
       probe.expectMessage(10.seconds, AddAccountResponse(200, AccountResult("linked@test.local", "linked", "")))
     }
 
@@ -436,15 +436,15 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val service = testKit.spawn(RegisterService(new AccountKeycloak(existing = Set.empty, failing = Set("fails@test.local"))))
       val probe = testKit.createTestProbe[Command]()
 
-      service ! AddAccount("TE100002", AccountUser("", "Account", "x@test.local"), AccountGroups, probe.ref)
+      service ! AddAccount("TE100002", AccountUser("", "Account", "x@test.local"), probe.ref)
       probe.expectMessageType[AddAccountResponse](10.seconds).status shouldBe 400
-      service ! AddAccount(" ", AccountUser("Neu", "Account", "x@test.local"), AccountGroups, probe.ref)
+      service ! AddAccount(" ", AccountUser("Neu", "Account", "x@test.local"), probe.ref)
       probe.expectMessageType[AddAccountResponse](10.seconds).status shouldBe 400
-      service ! AddAccount("""TE100002","RC999999""", AccountUser("Neu", "Account", "x@test.local"), AccountGroups, probe.ref)
+      service ! AddAccount("""TE100002","RC999999""", AccountUser("Neu", "Account", "x@test.local"), probe.ref)
       probe.expectMessageType[AddAccountResponse](10.seconds).status shouldBe 400
-      service ! AddAccount("TE100002", AccountUser("Kaputt", "Account", "fails@test.local"), AccountGroups, probe.ref)
+      service ! AddAccount("TE100002", AccountUser("Kaputt", "Account", "fails@test.local"), probe.ref)
       probe.expectMessageType[AddAccountResponse](10.seconds).status shouldBe 500
-      service ! AddAccount("TE100002", AccountUser("Mit", "Glied", "member@test.local"), AccountGroups, probe.ref)
+      service ! AddAccount("TE100002", AccountUser("Mit", "Glied", "member@test.local"), probe.ref)
       val refused = probe.expectMessageType[AddAccountResponse](10.seconds)
       refused.status shouldBe 409
       refused.result.message shouldBe KeycloakClient.LessRights
@@ -536,7 +536,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       LoggingTestKit.error[IllegalStateException]
         .withMessageContains("Setting up an account for tenant TE100002 failed")
         .expect {
-          service ! RegisterEeg(eeg(online = false, PontonCommType.NONE), Nil, probe.ref)
+          service ! RegisterEeg(eeg(online = false, PontonCommType.NONE), probe.ref)
         }(testKit.system)
       probe.expectMessageType[EegRegistered](10.seconds).accounts.map(_.status) shouldBe List("failed")
     }
@@ -555,7 +555,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       val probe = testKit.createTestProbe[Command]()
 
       LoggingTestKit.error[IllegalStateException].withMdc(RequestFields).expect {
-        service ! LogContext.scoped(RequestFields)(RegisterEeg(eeg(online = false, PontonCommType.NONE), Nil, probe.ref))
+        service ! LogContext.scoped(RequestFields)(RegisterEeg(eeg(online = false, PontonCommType.NONE), probe.ref))
       }(testKit.system)
     }
   }

@@ -28,7 +28,7 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
   @volatile private var pontonReply: RegisterService.Command = RegisterService.PontonRegisterResponse(200, "registered")
 
   private val answeringNode: Behavior[RegisterService.Command] = Behaviors.receiveMessage {
-    case RegisterService.RegisterEeg(_, _, replyTo) =>
+    case RegisterService.RegisterEeg(_, replyTo) =>
       replyTo ! registerReply
       Behaviors.same
     case RegisterService.PontonRegister(_, _, _, replyTo) =>
