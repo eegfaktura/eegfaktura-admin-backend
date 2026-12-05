@@ -98,6 +98,13 @@ class KeycloakJwtAuthenticatorSpec extends AnyWordSpecLike with Matchers with Be
       authenticate(sign(goodClaims.claim("realm_access", "superuser").build())).map(_.realmRoles) shouldBe Some(Set.empty[String])
       authenticate(sign(goodClaims.claim("realm_access", java.util.Map.of("roles", "superuser")).build())).map(_.realmRoles) shouldBe Some(Set.empty[String])
     }
+    "read a null entry of the role list as the text null: the other roles count, null alone is no role" in {
+      def roles(list: java.util.List[String]) =
+        authenticate(sign(goodClaims.claim("realm_access", java.util.Map.of("roles", list)).build())).map(_.realmRoles)
+      roles(java.util.Arrays.asList(null, "superuser")).map(_.contains(RoleDirectives.SuperuserRole)) shouldBe Some(true)
+      roles(java.util.Arrays.asList[String](null)).map(_.contains(RoleDirectives.SuperuserRole)) shouldBe Some(false)
+      roles(java.util.Arrays.asList[String](null)) shouldBe Some(Set("null"))
+    }
     "reject the issuer in another case (compared exactly, as backend and filestore do)" in {
       rejects(sign(goodClaims.issuer(issuer.toUpperCase).build()))
     }
