@@ -9,7 +9,6 @@ import at.ourproject.keycloak.KeycloakClient
 import at.ourproject.logging.{AccessLog, LogSettings}
 import at.ourproject.routes.{AdminRoutes, AuthenticatedUser, EegRoutes, HealthRoutes, KeycloakJwtAuthenticator, RegistrationRoutes}
 import at.ourproject.services.{AdminService, RegisterService}
-import com.typesafe.config.ConfigFactory
 import org.slf4j.{Logger, LoggerFactory}
 
 import scala.concurrent.ExecutionContext
@@ -26,9 +25,8 @@ object Registration extends App {
 
   val log: Logger = LoggerFactory.getLogger(getClass)
   KeycloakConfig.requireDatabaseCredentials()
-  private val keycloakConfig = KeycloakConfig.keycloakAdminConfig
-  private val keycloakJWTConfig = KeycloakConfig.keycloakJWTConfig
-  val keycloakClient = KeycloakClient(keycloakConfig)
+  val keycloakClient = KeycloakClient(KeycloakConfig.keycloakAdminConfig)
+  private val tokenCheck = KeycloakConfig.tokenCheckConfig
 
   val rootBehavior = Behaviors.setup[Nothing] { context =>
 
@@ -42,19 +40,7 @@ object Registration extends App {
     val node = context.spawnAnonymous(RegisterService(keycloakClient))
     val masterNode = context.spawnAnonymous(AdminService())
 
-    val issuer = s"${keycloakJWTConfig.auth.url.stripSuffix("/")}/realms/${keycloakJWTConfig.auth.realm}"
-    // The JWKS URL can differ from the issuer: in prod the issuer must be the public Keycloak URL (iss check), while
-    // the keys are fetched inside the cluster (load balancer hairpin, ingress TLS). Without it, derived from the issuer.
-    val jwksUrl =
-      if (KeycloakConfig.config.hasPath("keycloakAuthenticator.jwksUrl"))
-        KeycloakConfig.config.getString("keycloakAuthenticator.jwksUrl")
-      else s"$issuer/protocol/openid-connect/certs"
-
-    val authenticator = new KeycloakJwtAuthenticator(
-      jwksUrl,
-      issuer,
-      keycloakJWTConfig.auth.clientId
-    )
+    val authenticator = new KeycloakJwtAuthenticator(tokenCheck.jwksUrl, tokenCheck.issuer, tokenCheck.audience)
 
     val akkaAuthenticator: Credentials => scala.concurrent.Future[Option[AuthenticatedUser]] =
       cred => authenticator.authenticate(cred)
@@ -70,5 +56,5 @@ object Registration extends App {
     Behaviors.empty
   }
 
-  implicit val system: ActorSystem[Nothing] = ActorSystem[Nothing](rootBehavior, "AdministrationServer", LogSettings.pekkoLogging.withFallback(ConfigFactory.load()))
+  implicit val system: ActorSystem[Nothing] = ActorSystem[Nothing](rootBehavior, "AdministrationServer", LogSettings.pekkoLogging.withFallback(KeycloakConfig.config))
 }

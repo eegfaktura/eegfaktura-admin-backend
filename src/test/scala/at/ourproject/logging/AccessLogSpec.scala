@@ -40,9 +40,7 @@ class AccessLogSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterAll
   private val Client = "at.ourproject.vfeeg.admin"
 
   // personal data a token carries; none of it may reach the access line
-  private def user(roles: String*) = AuthenticatedUser("4711-user-uuid", Some("max.mustermann"), Map(
-    "azp" -> Client, "sub" -> "4711-user-uuid", "preferred_username" -> "max.mustermann", "email" -> "max@example.org",
-    "realm_access" -> Map[String, Any]("roles" -> roles.asJava).asJava))
+  private def user(roles: String*) = AuthenticatedUser("4711-user-uuid", Some("max.mustermann"), Some(Client), roles.toSet)
 
   private val authenticator: Credentials => Future[Option[AuthenticatedUser]] = {
     case Credentials.Provided("superuser") => Future.successful(Some(user("superuser")))

@@ -5,13 +5,14 @@ import org.apache.pekko.actor.typed.{ActorRef, ActorSystem, Behavior, Supervisor
 import org.apache.pekko.grpc.GrpcClientSettings
 import at.energydash.admin.{RegisterPontonRequest, RegisterPontonServiceClient}
 import at.ourproject.admin.{AdminEegServiceClient, UpdateEegRequest}
-import at.ourproject.keycloak.{AccountStatus, KeycloakClient}
+import at.ourproject.keycloak.{AccountStatus, KeycloakAccounts, KeycloakClient}
 import at.ourproject.keycloak.KeycloakClient.{AccountView, User}
 import at.ourproject.logging.LogContext
 import at.ourproject.register.{RegisterEegRequest, RegisterEegServiceClient}
 import io.circe.{Decoder, Encoder}
 import org.slf4j.{Logger, LoggerFactory}
 
+import java.util.Locale
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.{Failure, Success, Try}
 
@@ -89,13 +90,13 @@ object RegisterService {
                  accountInfo: AccountInfo, businessInfo: BusinessInfo, grid: Grid, contact: Contact, pontonInfo: PontonInfo, user: UserInfo,
                  accounts: Option[List[AccountUser]] = None)
 
-  case class RegisterEeg(eeg: Eeg, groups: List[String], replyTo: ActorRef[Command]) extends Command
+  case class RegisterEeg(eeg: Eeg, replyTo: ActorRef[Command]) extends Command
 
   /** accounts: the result per login: per account of the registration's list, without a list the contact's. */
   case class EegRegistered(code: Int, message: String, accounts: List[AccountResult] = Nil) extends ResponseCommand
   case class EegRegisterError(code: Int, message: String) extends ResponseCommand
 
-  case class AddAccount(tenant: String, user: AccountUser, groups: List[String], replyTo: ActorRef[Command]) extends Command
+  case class AddAccount(tenant: String, user: AccountUser, replyTo: ActorRef[Command]) extends Command
   case class AddAccountResponse(status: Int, result: AccountResult) extends Command
 
   case class ListAccounts(tenant: String, replyTo: ActorRef[Command]) extends Command
@@ -117,7 +118,7 @@ object RegisterService {
   /** The backend or eda-xp refused the step or could not be called (HTTP 502 Bad Gateway). */
   val UpstreamFailed: Int = 502
   def eegAlreadyRegistered(tenant: String, rcNumber: String): String =
-    s"EEG ist bereits registriert (Tenant ${tenant.toUpperCase()}, RC-Nummer ${rcNumber.toUpperCase()}). Es wurde nichts geändert; fehlende Logins oder Ponton über „EEG Accounts“ bzw. „Ponton Verbindung“ ergänzen."
+    s"EEG ist bereits registriert (Tenant ${tenant.toUpperCase(Locale.ROOT)}, RC-Nummer ${rcNumber.toUpperCase(Locale.ROOT)}). Es wurde nichts geändert; fehlende Logins oder Ponton über „EEG Accounts“ bzw. „Ponton Verbindung“ ergänzen."
 
   /** New communities are registered with dynamic allocation only (E6, platform#229); existing ones keep theirs. */
   val StaticAllocationRefused: String = "Neue Gemeinschaften können nur mit dynamischer Aufteilung registriert werden."
@@ -148,6 +149,8 @@ object RegisterService {
   /** Groups of every account of a community: all accounts have the same rights (platform#166). */
   val AccountGroups: List[String] = List("EEG_ADMIN", "EEG_OWNER")
 
+  private val FailedStatus: String = AccountStatus.failed.toString
+
   private val EmailPattern = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$".r
 
   private val TenantPattern = "^[A-Za-z0-9_-]+$".r
@@ -165,22 +168,28 @@ object RegisterService {
   def login(user: AccountUser): User = User(None, user.firstname, user.lastname, user.email, None)
 
   /** Set up the logins; a failure becomes a result, not an exception. The groups are read once. */
-  def setupAccounts(keycloakClient: KeycloakClient, tenant: String, users: List[User], groups: List[String]): List[AccountResult] = {
-    lazy val userGroups = keycloakClient.getGroups.filter(g => groups.contains(g.getName))
-    users.map(user => setupAccount(keycloakClient, tenant, user, userGroups))
+  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[AccountResult] = {
+    lazy val userGroups = accountGroups(accounts)
+    users.map(user => setupAccount(accounts, tenant, user, userGroups).result)
   }
 
-  private def setupAccount(keycloakClient: KeycloakClient, tenant: String, user: User,
-                           userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): AccountResult =
+  private def accountGroups(accounts: KeycloakAccounts) =
+    accounts.getGroups.filter(g => AccountGroups.contains(g.getName))
+
+  /** The result of one login; refused: Keycloak refused it on purpose (the operator has to clear it there). */
+  private case class Outcome(result: AccountResult, refused: Boolean = false)
+
+  private def setupAccount(accounts: KeycloakAccounts, tenant: String, user: User,
+                           userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): Outcome =
     invalidAccount(AccountUser(user.firstName, user.lastName, user.email)) match {
-      case Some(reason) => AccountResult(user.email, AccountStatus.failed.toString, reason)
+      case Some(reason) => Outcome(AccountResult(user.email, FailedStatus, reason))
       case None =>
         val u = user.copy(firstName = user.firstName.trim, lastName = user.lastName.trim, email = user.email.trim)
-        Try(keycloakClient.ensureAccount(tenant, u, userGroups)) match {
-          case Success(status) => AccountResult(u.email, status.toString, "")
+        Try(accounts.ensureAccount(tenant, u, userGroups)) match {
+          case Success(status) => Outcome(AccountResult(u.email, status.toString, ""))
           case Failure(e) =>
-            log.error(s"Setting up an account for tenant ${tenant.toUpperCase()} failed", e)
-            AccountResult(u.email, AccountStatus.failed.toString, e.getMessage)
+            log.error(s"Setting up an account for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
+            Outcome(AccountResult(u.email, FailedStatus, e.getMessage), refused = e.isInstanceOf[KeycloakClient.AccountRefused])
         }
     }
 
@@ -198,15 +207,16 @@ object RegisterService {
           Option(eeg.user.password).filter(_.nonEmpty)))
     }
 
+  private def pontonRequest(rcNumber: String, info: PontonInfo, commType: String): RegisterPontonRequest =
+    RegisterPontonRequest(rcNumber.toUpperCase(Locale.ROOT), info.username, info.password, info.domain, commType)
+
   /** Registers an online community with a Ponton connection at eda-xp; true when there is nothing to register. */
   def registerPonton(eeg: Eeg, pontonClient: RegisterPontonServiceClient)(implicit ec: ExecutionContext): Future[Boolean] =
     if (eeg.online && eeg.pontonInfo.pontonCommType != PontonCommType.NONE)
-      pontonClient.register(
-        RegisterPontonRequest(eeg.rcNumber.toUpperCase(), eeg.pontonInfo.username, eeg.pontonInfo.password, eeg.pontonInfo.domain,
-          pontonCommType = KepCommType)).map(r => r.status == 200)
+      pontonClient.register(pontonRequest(eeg.rcNumber, eeg.pontonInfo, KepCommType)).map(r => r.status == 200)
     else Future.successful(true)
 
-  def apply(keycloakClient: KeycloakClient): Behavior[Command] = {
+  def apply(accounts: KeycloakAccounts): Behavior[Command] = {
     Behaviors.setup[Command] { context =>
       implicit def system: ActorSystem[Nothing] = context.system
 
@@ -221,20 +231,20 @@ object RegisterService {
       // actor holds no state that a failed message could leave inconsistent.
       Behaviors.withMdc[Command]((message: Command) => message.logFields)(Behaviors.supervise(Behaviors.receiveMessage[Command] { message => {
         message match {
-          case RegisterEeg(eeg, _, replyTo) if eeg.online && eeg.pontonInfo.pontonCommType == PontonCommType.MAIL =>
+          case RegisterEeg(eeg, replyTo) if eeg.online && eeg.pontonInfo.pontonCommType == PontonCommType.MAIL =>
             replyTo ! EegRegisterError(400, MailNotSupported)
 
-          case RegisterEeg(eeg, _, replyTo) if eeg.grid.allocation == GridAllocationType.STATIC =>
+          case RegisterEeg(eeg, replyTo) if eeg.grid.allocation == GridAllocationType.STATIC =>
             replyTo ! EegRegisterError(400, StaticAllocationRefused)
 
           // checked before the community is registered: afterwards it could get no login
-          case RegisterEeg(eeg, _, replyTo) if validTenant(eeg.tenant).isEmpty =>
+          case RegisterEeg(eeg, replyTo) if validTenant(eeg.tenant).isEmpty =>
             replyTo ! EegRegisterError(400, "Tenant ungültig")
 
-          case RegisterEeg(eeg, groups, replyTo) => {
+          case RegisterEeg(eeg, replyTo) => {
             // the tenant as the logins get it: spaces around it must not pass the backend's check
             val tenant = validTenant(eeg.tenant).get
-            val request = RegisterEegRequest(tenant, eeg.rcNumber.toUpperCase(), eeg.communityId, eeg.name, eeg.description,
+            val request = RegisterEegRequest(tenant, eeg.rcNumber.toUpperCase(Locale.ROOT), eeg.communityId, eeg.name, eeg.description,
               eeg.accountInfo.iban, eeg.accountInfo.owner, eeg.accountInfo.sepa,
               GrpcLegal(eeg.businessInfo.legal), GrpcSettlement(eeg.businessInfo.settlementInterval),
               eeg.grid.id, eeg.grid.name, GrpcGridArea(eeg.grid.area),
@@ -255,7 +265,7 @@ object RegisterService {
               // With a list of accounts (platform#166) exactly these get a login, without one the contact; all of them
               // with the community's tenant.
               case Success((_, state)) if state =>
-                replyTo ! EegRegistered(201, "", setupAccounts(keycloakClient, tenant, registrationLogins(eeg), groups))
+                replyTo ! EegRegistered(201, "", setupAccounts(accounts, tenant, registrationLogins(eeg)))
               case Failure(e) =>
                 log.error("Failure Create User", e)
                 replyTo ! EegRegisterError(UpstreamFailed, s"Creating Tenant failed! ${e.getMessage}")
@@ -265,24 +275,24 @@ object RegisterService {
             }(LogContext.inherited(ec))
           }
 
-          case AddAccount(tenant, user, _, replyTo) if validTenant(tenant).isEmpty =>
-            replyTo ! AddAccountResponse(400, AccountResult(user.email, AccountStatus.failed.toString, "EEG fehlt oder ungültig"))
+          case AddAccount(tenant, user, replyTo) if validTenant(tenant).isEmpty =>
+            replyTo ! AddAccountResponse(400, AccountResult(user.email, FailedStatus, "EEG fehlt oder ungültig"))
 
-          case AddAccount(tenant, user, groups, replyTo) =>
-            val result = setupAccounts(keycloakClient, validTenant(tenant).get, List(login(user)), groups).head
-            val status = if (result.status != AccountStatus.failed.toString) 200
+          case AddAccount(tenant, user, replyTo) =>
+            val outcome = setupAccount(accounts, validTenant(tenant).get, login(user), accountGroups(accounts))
+            val status = if (outcome.result.status != FailedStatus) 200
               else if (invalidAccount(user).isDefined) 400
-              else if (KeycloakClient.Refusals.contains(result.message)) 409 else 500
-            replyTo ! AddAccountResponse(status, result)
+              else if (outcome.refused) 409 else 500
+            replyTo ! AddAccountResponse(status, outcome.result)
 
           case ListAccounts(tenant, replyTo) if validTenant(tenant).isEmpty =>
             replyTo ! ListAccountsResponse(400, Nil, "EEG fehlt oder ungültig")
 
           case ListAccounts(tenant, replyTo) =>
-            Try(keycloakClient.listAccounts(validTenant(tenant).get)) match {
+            Try(accounts.listAccounts(validTenant(tenant).get)) match {
               case Success(accounts) => replyTo ! ListAccountsResponse(200, accounts)
               case Failure(e) =>
-                log.error(s"Listing the accounts of tenant ${tenant.toUpperCase()} failed", e)
+                log.error(s"Listing the accounts of tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
                 replyTo ! ListAccountsResponse(500, Nil, "Accounts konnten nicht geladen werden")
             }
 
@@ -294,13 +304,7 @@ object RegisterService {
             replyTo ! PontonRegisterResponse(400, NoPontonSelected)
 
           case PontonRegister(tenant, rcNumber, pontonInfo, replyTo) =>
-            val pontonRequest = RegisterPontonRequest(rcNumber.toUpperCase(),
-              pontonInfo.username,
-              pontonInfo.password,
-              pontonInfo.domain,
-              pontonInfo.pontonCommType.toString)
-
-            pontonClient.register(pontonRequest).onComplete {
+            pontonClient.register(pontonRequest(rcNumber, pontonInfo, pontonInfo.pontonCommType.toString)).onComplete {
               case Success(value) if value.status == 200 => {
                 adminClient.updateValue(UpdateEegRequest(
                   updateClass = UpdateEegRequest.UPDATE_CLASS.EEG,

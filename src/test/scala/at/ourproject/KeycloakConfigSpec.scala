@@ -24,13 +24,36 @@ class KeycloakConfigSpec extends AnyWordSpecLike with Matchers {
     }
 
     "use the configured secret" in {
-      KeycloakConfig.adminConfigFrom(conf("secret = \"test-only\"")).auth.clientSecret shouldBe "test-only"
+      KeycloakConfig.adminConfigFrom(conf("secret = \"test-only\"")).clientSecret shouldBe "test-only"
     }
 
     "not ship a default secret in reference.conf" in {
       val reference = ConfigFactory.parseResources("reference.conf").resolve(ConfigResolveOptions.noSystem())
       reference.hasPath("keycloak.url") shouldBe true // the bundled defaults were found
       reference.hasPath("keycloak.secret") shouldBe false
+    }
+  }
+
+  private def authenticatorConf(extra: String) = ConfigFactory.parseString(
+    s"""keycloakAuthenticator {
+       |  url = "https://login.test.local/"
+       |  realm = "EEGFaktura"
+       |  clientId = "at.ourproject.vfeeg.admin"
+       |  $extra
+       |}""".stripMargin)
+
+  "tokenCheckFrom" should {
+    "derive the issuer and the JWKS URL from url and realm" in {
+      val check = KeycloakConfig.tokenCheckFrom(authenticatorConf(""))
+      check.issuer shouldBe "https://login.test.local/realms/EEGFaktura"
+      check.jwksUrl shouldBe "https://login.test.local/realms/EEGFaktura/protocol/openid-connect/certs"
+      check.audience shouldBe "at.ourproject.vfeeg.admin"
+    }
+
+    "take the JWKS URL as given, the issuer stays" in {
+      val check = KeycloakConfig.tokenCheckFrom(authenticatorConf("jwksUrl = \"http://keycloak.svc/certs\""))
+      check.issuer shouldBe "https://login.test.local/realms/EEGFaktura"
+      check.jwksUrl shouldBe "http://keycloak.svc/certs"
     }
   }
 }

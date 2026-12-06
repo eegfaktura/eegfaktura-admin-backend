@@ -17,13 +17,14 @@ import java.net.URL
 import scala.concurrent.{ExecutionContext, Future}
 import scala.jdk.CollectionConverters._
 
-case class AuthenticatedUser(subject: String, preferredUsername: Option[String], claims: Map[String, Any])
+/** What the routes read of a valid token: the client (azp, for the access line) and the realm roles. */
+case class AuthenticatedUser(subject: String, preferredUsername: Option[String], azp: Option[String], realmRoles: Set[String])
 
 object KeycloakJwtAuthenticator {
   /** The token check of every protected route; puts the token's client (azp) into the access line. */
   def authenticated(authenticator: Credentials => Future[Option[AuthenticatedUser]]): Directive1[AuthenticatedUser] =
     authenticateOAuth2Async(realm = "keycloak", authenticator = authenticator).flatMap { user =>
-      AccessLog.client(user.claims.get("azp").map(String.valueOf)).tflatMap(_ => provide(user))
+      AccessLog.client(user.azp).tflatMap(_ => provide(user))
     }
 }
 
@@ -49,23 +50,14 @@ class KeycloakJwtAuthenticator(jwksUrl: String, expectedIssuer: String, expected
     p
   }
 
-  // Validate token and return JWTClaimsSet on success
+  // The claims of a valid token; the payload is parsed once, by the processor. The token's own claims are
+  // never logged before the check.
   private def validateAndGetClaims(token: String): Future[JWTClaimsSet] = Future {
     val signedJWT = SignedJWT.parse(token)
 
-    // Log header fields (kid, alg)
     val kid = Option(signedJWT.getHeader.getKeyID).getOrElse("<no-kid>")
     val alg = Option(signedJWT.getHeader.getAlgorithm).map(_.getName).getOrElse("<no-alg>")
     log.debug("Parsed token header: kid={}, alg={}", kid, alg)
-
-    // Inspect unverified claims for quick debugging (this doesn't verify signature)
-    val unverifiedClaims = Option(signedJWT.getJWTClaimsSet)
-    unverifiedClaims.foreach { c =>
-      val iss = Option(c.getIssuer).getOrElse("")
-      val aud = Option(c.getAudience).map(_.asScala.mkString(",")).getOrElse("")
-      val exp = Option(c.getExpirationTime).map(_.toString).getOrElse("<none>")
-      log.debug("Unverified claims: iss={}, aud={}, exp={}", iss, aud, exp)
-    }
 
     try {
       // signature (via the key selector) and claims (via the claims verifier)
@@ -83,16 +75,22 @@ class KeycloakJwtAuthenticator(jwksUrl: String, expectedIssuer: String, expected
     }
   }(LogContext.inherited(ec))
 
-  // Extract user principal (adapt to your needs)
   private def claimsToUser(claims: JWTClaimsSet): AuthenticatedUser = {
     val subject = Option(claims.getSubject).getOrElse("")
     val preferredUsername = Option(claims.getStringClaim("preferred_username"))
-    // Convert all claims to a Scala Map (careful with nested objects; keep them as Java Maps/lists)
-    val allClaims = Option(claims.getClaims).map(_.asScala.toMap).getOrElse(Map.empty).view.mapValues(_.asInstanceOf[Any]).toMap
-    AuthenticatedUser(subject, preferredUsername, allClaims)
+    val azp = Option(claims.getClaim("azp")).map(String.valueOf)
+    // realm_access.roles; anything else than an object with a list gives no role
+    val realmRoles = claims.getClaim("realm_access") match {
+      case access: java.util.Map[_, _] => access.get("roles") match {
+        case roles: java.util.List[_] => roles.asScala.map(String.valueOf).toSet
+        case _ => Set.empty[String]
+      }
+      case _ => Set.empty[String]
+    }
+    AuthenticatedUser(subject, preferredUsername, azp, realmRoles)
   }
 
-  // Authenticator used by Akka HTTP authenticateOAuth2Async
+  // for authenticateOAuth2Async
   def authenticate(credentials: Credentials): Future[Option[AuthenticatedUser]] = credentials match {
     case Credentials.Provided(token) =>
       validateAndGetClaims(token)

@@ -71,6 +71,5 @@ object Dependencies {
   lazy val commonsIo = "commons-io" % "commons-io" % "2.20.0"
 
   lazy val scalaTest = "org.scalatest" %% "scalatest" % "3.2.16"
-  lazy val streamTestkit = "org.apache.pekko" %% "pekko-stream-testkit" % PekkoVersion
   lazy val pekkoTestkit = "org.apache.pekko" %% "pekko-actor-testkit-typed" % PekkoVersion
 }

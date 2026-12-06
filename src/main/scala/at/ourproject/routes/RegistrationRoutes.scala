@@ -9,7 +9,7 @@ import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import org.apache.pekko.util.Timeout
 import at.ourproject.logging.AccessLog
 import at.ourproject.services.RegisterService
-import at.ourproject.services.RegisterService.{AccountGroups, AccountUser, Eeg, PontonRegInfo}
+import at.ourproject.services.RegisterService.{AccountUser, Eeg, PontonRegInfo}
 import com.github.pjfanning.pekkohttpcirce.FailFastCirceSupport._
 import io.circe.generic.auto._
 
@@ -34,7 +34,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
               post {
                 keycloakRequest { AccessLog.withTenant(entity(as[Eeg]))(_.tenant) { eeg =>
                   val processFuture: Future[RegisterService.ResponseCommand] = node.ask(
-                    ref => RegisterService.RegisterEeg(eeg, AccountGroups, ref)
+                    ref => RegisterService.RegisterEeg(eeg, ref)
                   )(keycloakTimeout, scheduler).mapTo[RegisterService.ResponseCommand]
                   onSuccess(processFuture) {
                     case res: RegisterService.EegRegistered => complete(StatusCodes.Created, res)
@@ -65,7 +65,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                   AccessLog.tenantParameter { tenant =>
                     entity(as[AccountUser]) { user =>
                       val processFuture: Future[RegisterService.AddAccountResponse] = node.ask(
-                        ref => RegisterService.AddAccount(tenant, user, AccountGroups, ref)
+                        ref => RegisterService.AddAccount(tenant, user, ref)
                       )(keycloakTimeout, scheduler).mapTo[RegisterService.AddAccountResponse]
                       onSuccess(processFuture) { res =>
                         complete(StatusCodes.getForKey(res.status).getOrElse(StatusCodes.InternalServerError), res.result)

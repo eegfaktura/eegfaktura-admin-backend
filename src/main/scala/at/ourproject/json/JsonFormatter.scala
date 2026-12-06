@@ -3,7 +3,7 @@ package at.ourproject.json
 import io.circe.Decoder.Result
 import io.circe.{Decoder, Encoder, HCursor, Json}
 
-object JsonFormater {
+object JsonFormatter {
   implicit val SqlDateFormat : Encoder[java.sql.Date] with Decoder[java.sql.Date] = new Encoder[java.sql.Date] with Decoder[java.sql.Date] {
     override def apply(a: java.sql.Date): Json = Encoder.encodeLong.apply(a.getTime)
 

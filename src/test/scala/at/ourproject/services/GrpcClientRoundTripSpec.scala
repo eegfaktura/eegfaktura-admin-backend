@@ -25,7 +25,10 @@ class GrpcClientRoundTripSpec extends AnyWordSpecLike with Matchers with BeforeA
     ConfigFactory.parseString("pekko.http.server.preview.enable-http2 = on").withFallback(ConfigFactory.load())
   )
 
-  override def afterAll(): Unit = system.terminate()
+  override def afterAll(): Unit = {
+    system.terminate()
+    Await.result(system.whenTerminated, 10.seconds)
+  }
 
   private val service = new RegisterEegService {
     // answers with the number of the community type it received, so the client sees what went over the wire

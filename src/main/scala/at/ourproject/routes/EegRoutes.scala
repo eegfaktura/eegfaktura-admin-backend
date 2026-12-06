@@ -4,7 +4,7 @@ import org.apache.pekko.http.scaladsl.server.Directives._
 import org.apache.pekko.http.scaladsl.server.Route
 import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import at.ourproject.dao.Dao
-import at.ourproject.json.JsonFormater._
+import at.ourproject.json.JsonFormatter._
 import at.ourproject.logging.AccessLog
 import com.github.pjfanning.pekkohttpcirce.FailFastCirceSupport._
 import io.circe.generic.auto._

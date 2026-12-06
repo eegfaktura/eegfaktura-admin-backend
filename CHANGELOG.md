@@ -40,6 +40,7 @@ Deploy: roll out eegfaktura-admin (with #96) first, then admin-backend.
   superuser guard and ask timeout, small Keycloak client duplicates, log settings independent of the JVM locale and the
   java.util.logging bridge installed once (as in eda-xp), the tenant upper-cased with `Locale.ROOT` for Keycloak, health tests without wall-clock bounds, a shared route test
   helper, small leftovers (unread `pontonInfo.host`/`port` dropped, unknown fields are ignored as before).
+- Code quality, full review (CQ 261205-mm4-2, -3, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14), no change to routes, status codes, JSON bodies, gRPC requests or Keycloak calls: account refusals are a type (`AccountRefused`) instead of a compared text, `RegisterService` depends on the trait `KeycloakAccounts`, the Keycloak configuration is read and loaded once (`Admin`, `TokenCheck`), no `groups` in the registration messages, `AuthenticatedUser` carries the client and the realm roles instead of the claims map (a `null` entry in the role list is read as the text "null" and ignored, the other roles count; before it gave a 500), the token check parses the payload once, `KeycloakClient` repetitions and `NonFatal`, `toUpperCase(Locale.ROOT)` in `RegisterService`, the README `docker run` example starts, redundant logger entries, the routes/services package cycle, tests wait for the actor system and share no answers.
 
 ### Removed
 - `GET /eeg/addTenant` and `POST /admin/master/update/eeg` (CQ 261205-mm2-4): no caller in eegfaktura-admin; both
