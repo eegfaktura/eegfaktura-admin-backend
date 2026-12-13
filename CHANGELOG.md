@@ -8,6 +8,8 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+## [1.7.0] – 2026-12-13
+
 ### Changed (contract with eegfaktura-admin)
 - **Refused update: the backend's message is passed on (platform#311):** `POST /admin/master/update` and
   `/admin/master/update/participant` answer a refusal from eegfaktura-backend with its status and the JSON body
