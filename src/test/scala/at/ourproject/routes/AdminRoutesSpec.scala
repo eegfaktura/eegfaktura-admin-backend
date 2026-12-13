@@ -1,6 +1,6 @@
 package at.ourproject.routes
 
-import at.ourproject.dao.{Dao, Db, EegMeteringPoint, EegParticipant, MetersRepository, ParticipantsRepository}
+import at.ourproject.dao.{Dao, Db, EegMeteringPoint, EegParticipant, MetersRepository, ParticipantsRepository, SupplyGap}
 import at.ourproject.services.AdminService
 import at.ourproject.testsupport.RouteCalls
 import com.typesafe.config.ConfigFactory
@@ -83,6 +83,14 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
       RouteCalls.json(body).hcursor.get[String]("meteringPoint") shouldBe Right("AT0030000000000000000000000000001")
     }
 
+    "carry the gaps of the metering point as dates, [] without gaps" in {
+      val gaps = Seq(SupplyGap(java.time.LocalDate.of(2026, 1, 5), java.time.LocalDate.of(2026, 1, 9)))
+      val withGaps = post(daos(None, Some(meter.copy(gaps = gaps))), "/admin/master/update", meterUpdate)._2
+      RouteCalls.json(withGaps).hcursor.downField("gaps").focus.map(_.noSpaces) shouldBe Some("""[{"from":"2026-01-05","to":"2026-01-09"}]""")
+      val without = post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)._2
+      RouteCalls.json(without).hcursor.downField("gaps").focus.map(_.noSpaces) shouldBe Some("[]")
+    }
+
     "answer 404 when the metering point is not found" in {
       post(daos(None, None), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.NotFound
     }
@@ -96,6 +104,9 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
       }
       answering(AdminService.MessageUpdateFail(400, "invalid value")) {
         post(daos(Some(participant), None), "/admin/master/update/participant", participantUpdate)._1 shouldBe StatusCodes.BadRequest
+      }
+      answering(AdminService.MessageUpdateFail(501, "class not supported")) {
+        post(daos(Some(participant), Some(meter)), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.NotImplemented
       }
     }
 

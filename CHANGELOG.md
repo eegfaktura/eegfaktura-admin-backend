@@ -8,6 +8,16 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+### Added (contract with eegfaktura-backend and eegfaktura-admin)
+- **Supply gaps of a metering point (platform#311):** the update class `SUPPLYGAP` is sent to eegfaktura-backend
+  (`UpdateEegRequest.UPDATE_CLASS`, participant and metering point like `INACTIVESINCE`; `value` passes through). Every
+  metering point JSON for eegfaktura-admin (participants of a tenant, read-back after `/admin/master/update`) carries
+  `gaps: [{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}]`, ascending by `from`, `[]` without gaps, read from
+  `base.meteringpoint_gap` (one query per tenant for the participant list). Needs eegfaktura-backend with the table
+  (platform#310) and the `SUPPLYGAP` class. Deploy order: eegfaktura-backend with migration 20261212120000 (base.meteringpoint_gap, backend #196)
+  and the SUPPLYGAP class (backend #197) before admin-backend in every zone — without the table every participant list
+  answers 500.
+
 ### Changed
 - **CI: the security scan restores the sbt cache** (shared `security-scan.yml`, synced from eegfaktura-testbench). Its
   "Build dependencies" job started sbt without a cache and fetched sbt and the build's plugins from Maven Central on every

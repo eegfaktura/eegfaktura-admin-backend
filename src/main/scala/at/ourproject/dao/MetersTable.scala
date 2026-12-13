@@ -18,7 +18,9 @@ trait MetersTable {
     def inactiveSince: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("inactivesince")
     def participantId: Rep[String] = column[String]("participant_id")
 
-    def * : ProvenShape[EegMeteringPoint] = (tenant, meteringPoint, direction, status, consentId, participantId, processState, activeSince, inactiveSince) <> (EegMeteringPoint.tupled, EegMeteringPoint.unapply)
+    def * : ProvenShape[EegMeteringPoint] = (tenant, meteringPoint, direction, status, consentId, participantId, processState, activeSince, inactiveSince) <> (
+      { case (t, mp, d, s, c, p, ps, a, i) => EegMeteringPoint(t, mp, d, s, c, p, ps, a, i) },
+      (m: EegMeteringPoint) => Some((m.tenant, m.meteringPoint, m.direction, m.status, m.consentId, m.participantId, m.processState, m.activeSince, m.inactiveSince)))
   }
 
   val meters = TableQuery[Meters]
