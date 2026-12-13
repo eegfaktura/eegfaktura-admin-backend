@@ -40,7 +40,7 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
         AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
           onSuccess(admin.ask[AdminService.Command](ref => AdminService.MessageUpdate(updateMsg, ref))) {
             case AdminService.MessageUpdateOk => readBack(updateMsg)
-            case AdminService.MessageUpdateFail(status, reason, cause) =>
+            case AdminService.MessageUpdateFail(status: Int, reason, cause) =>
               if (cause.isEmpty) log.warn("Message Update refused - status {}: {}", status, reason)
               else log.error("Message Update Failed - {}", reason, cause.orNull)
               // a backend reply carries its message to the caller; a failed call (cause) or an empty message answers without body
