@@ -8,6 +8,8 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+## [1.6.0] – 2026-12-13
+
 ### Added (contract with eegfaktura-backend and eegfaktura-admin)
 - **Supply gaps of a metering point (platform#311):** the update class `SUPPLYGAP` is sent to eegfaktura-backend
   (`UpdateEegRequest.UPDATE_CLASS`, participant and metering point like `INACTIVESINCE`; `value` passes through). Every
