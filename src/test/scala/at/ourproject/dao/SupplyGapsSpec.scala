@@ -13,6 +13,16 @@ class SupplyGapsSpec extends AnyWordSpecLike with Matchers {
   private def row(id: String, from: String, to: String, participantId: String = "p-1", tenant: String = "TE100002") =
     GapRow(tenant, id, participantId, Date.valueOf(from), Date.valueOf(to))
 
+  "the gap query" should {
+    "read base.meteringpoint_gap with its five columns" in {
+      object Q extends GapsTable with Profile { override val profile = slick.jdbc.PostgresProfile }
+      import Q.profile.api._
+      val sql = Q.gapsOfParticipant("TE100002", "p-1").result.statements.head
+      sql should include(""""base"."meteringpoint_gap"""")
+      Seq("tenant", "metering_point_id", "participant_id", "gap_from", "gap_to").foreach(c => sql should include(s""""$c""""))
+    }
+  }
+
   "attach" should {
     "give each meter its own gaps, ascending by from" in {
       val rows = Seq(

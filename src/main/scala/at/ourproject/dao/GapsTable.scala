@@ -18,9 +18,12 @@ object SupplyGaps {
       .map(r => SupplyGap(r.from.toLocalDate, r.to.toLocalDate))
       .sortBy(_.from)(Ordering.by[LocalDate, Long](_.toEpochDay))
 
-  /** The meters, each with its gaps from the rows. */
-  def attach(meters: Seq[EegMeteringPoint], rows: Seq[GapRow]): Seq[EegMeteringPoint] =
-    meters.map(m => m.copy(gaps = of(rows, m.tenant, m.participantId, m.meteringPoint)))
+  /** The meters, each with its gaps from the rows (grouped once, not searched per meter). */
+  def attach(meters: Seq[EegMeteringPoint], rows: Seq[GapRow]): Seq[EegMeteringPoint] = {
+    val byMeter = rows.groupBy(r => (r.tenant, r.participantId, r.meteringPoint))
+    meters.map(m => m.copy(gaps = of(byMeter.getOrElse((m.tenant, m.participantId, m.meteringPoint), Nil),
+      m.tenant, m.participantId, m.meteringPoint)))
+  }
 }
 
 trait GapsTable {
@@ -39,4 +42,8 @@ trait GapsTable {
   }
 
   val gaps = TableQuery[Gaps]
+
+  /** The gap rows of one participant of a tenant. */
+  def gapsOfParticipant(tenant: String, participantId: String) =
+    gaps.filter(g => g.tenant === tenant && g.participantId === participantId)
 }

@@ -34,7 +34,7 @@ class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: Executio
     } yield (p, m)
 
     db.run(innerJoin.result).map(rows => withMeters(rows.map { case (p, m) => (p, Some(m)) }).headOption).flatMap {
-      case Some(p) => gapRows(p.tenant).map(rows => Some(withGaps(p, rows)))
+      case Some(p) => db.run(gapsOfParticipant(p.tenant, p.id).result).map(rows => Some(withGaps(p, rows)))
       case None => Future.successful(None)
     }
   }
