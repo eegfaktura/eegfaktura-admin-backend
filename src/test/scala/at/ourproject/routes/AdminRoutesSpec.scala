@@ -121,6 +121,14 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
       }
     }
 
+    "answer without a body when the backend sent no message" in {
+      answering(AdminService.MessageUpdateFail(400, "")) {
+        val (status, body) = post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)
+        status shouldBe StatusCodes.BadRequest
+        body should not include "message"
+      }
+    }
+
     "not carry the message or cause of a failed call" in {
       answering(AdminService.MessageUpdateFail(500, "secret internal detail", Some(new RuntimeException("secret internal detail")))) {
         val (status, body) = post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)
