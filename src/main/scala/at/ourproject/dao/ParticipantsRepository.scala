@@ -34,7 +34,7 @@ class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: Executio
     } yield (p, m)
 
     db.run(innerJoin.result).map(rows => withMeters(rows.map { case (p, m) => (p, Some(m)) }).headOption).flatMap {
-      case Some(p) => db.run(gapsOfParticipant(p.tenant, p.id).result).map(rows => Some(withGaps(p, rows)))
+      case Some(p) => SupplyGaps.orNoneIfTableMissing(db.run(gapsOfParticipant(p.tenant, p.id).result)).map(rows => Some(withGaps(p, rows)))
       case None => Future.successful(None)
     }
   }
@@ -53,7 +53,8 @@ class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: Executio
     } yield found.map(withGaps(_, rows))
 
   // One query per tenant; the gaps are assigned to the meters in memory (no query per meter).
-  private def gapRows(tenant: String): Future[Seq[GapRow]] = db.run(gaps.filter(_.tenant === tenant).result)
+  private def gapRows(tenant: String): Future[Seq[GapRow]] =
+    SupplyGaps.orNoneIfTableMissing(db.run(gaps.filter(_.tenant === tenant).result))
 
   private def withGaps(p: EegParticipant, rows: Seq[GapRow]): EegParticipant =
     p.copy(meters = SupplyGaps.attach(p.meters, rows))

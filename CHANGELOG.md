@@ -8,6 +8,18 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+### Changed (contract with eegfaktura-admin)
+- **Refused update: the backend's message is passed on (platform#311):** `POST /admin/master/update` and
+  `/admin/master/update/participant` answer a refusal from eegfaktura-backend with its status and the JSON body
+  `{"message": "<text of the backend>"}` (so far only the status). A failed call (no reply of the backend) answers
+  as before, 500 without internal details. Caller: eegfaktura-admin.
+
+### Fixed
+- **Participant list and read-back without `base.meteringpoint_gap`:** when the table does not exist (admin-backend
+  rolled out before the eegfaktura-backend migration, or the migration rolled back; Postgres 42P01) the participants
+  and the metering point read-back answer with `gaps: []` and one warning in the log, instead of 500. Other database
+  errors still fail.
+
 ## [1.6.0] – 2026-12-13
 
 ### Added (contract with eegfaktura-backend and eegfaktura-admin)
@@ -17,7 +29,7 @@ this changelog highlights the changes relevant for overview and operations.
   `gaps: [{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}]`, ascending by `from`, `[]` without gaps, read from
   `base.meteringpoint_gap` (one query per tenant for the participant list). Needs eegfaktura-backend with the table
   (platform#310) and the `SUPPLYGAP` class. Deploy order: eegfaktura-backend with migration 20261212120000 (base.meteringpoint_gap, backend #196)
-  and the SUPPLYGAP class (backend #197) before admin-backend in every zone � without the table every participant list
+  and the SUPPLYGAP class (backend #197) before admin-backend in every zone — without the table every participant list
   answers 500.
 
 ### Changed

@@ -110,6 +110,33 @@ class AdminRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterA
       }
     }
 
+    "carry the backend's message as JSON {\"message\": ...}, on both routes" in {
+      answering(AdminService.MessageUpdateFail(400, "invalid value")) {
+        val (status, body) = post(daos(Some(participant), Some(meter)), "/admin/master/update", meterUpdate)
+        status shouldBe StatusCodes.BadRequest
+        RouteCalls.json(body).noSpaces shouldBe """{"message":"invalid value"}"""
+        val (status2, body2) = post(daos(Some(participant), None), "/admin/master/update/participant", participantUpdate)
+        status2 shouldBe StatusCodes.BadRequest
+        RouteCalls.json(body2).noSpaces shouldBe """{"message":"invalid value"}"""
+      }
+    }
+
+    "answer without a body when the backend sent no message" in {
+      answering(AdminService.MessageUpdateFail(400, "")) {
+        val (status, body) = post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)
+        status shouldBe StatusCodes.BadRequest
+        body should not include "message"
+      }
+    }
+
+    "not carry the message or cause of a failed call" in {
+      answering(AdminService.MessageUpdateFail(500, "secret internal detail", Some(new RuntimeException("secret internal detail")))) {
+        val (status, body) = post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)
+        status shouldBe StatusCodes.InternalServerError
+        body should not include "secret internal detail"
+      }
+    }
+
     "answer 500 when the call failed, or the backend's status is no error status" in {
       answering(AdminService.MessageUpdateFail(500, "backend down", Some(new RuntimeException("backend down")))) {
         post(daos(None, Some(meter)), "/admin/master/update", meterUpdate)._1 shouldBe StatusCodes.InternalServerError

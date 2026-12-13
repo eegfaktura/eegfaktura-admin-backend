@@ -33,16 +33,19 @@ class AdminRoutes(daos: Dao, akkaAuthenticator: Credentials => Future[Option[Aut
     }
 
   // A POST with an update: the backend applies it, then `readBack` answers. A refused or failed update answers with the
-  // status the backend or the call gave (an error status; anything else as 500).
+  // status the backend or the call gave (an error status; anything else as 500); the backend's message in `message`.
   private def update(readBack: UpdateMessage => Route): Route =
     pathEndOrSingleSlash {
       post {
         AccessLog.withTenant(entity(as[UpdateMessage]))(_.tenant) { updateMsg =>
           onSuccess(admin.ask[AdminService.Command](ref => AdminService.MessageUpdate(updateMsg, ref))) {
             case AdminService.MessageUpdateOk => readBack(updateMsg)
-            case AdminService.MessageUpdateFail(status, reason, cause) =>
-              log.error("Message Update Failed - {}", reason, cause.orNull)
-              complete(Router.errorStatus(status))
+            case AdminService.MessageUpdateFail(status: Int, reason, cause) =>
+              if (cause.isEmpty) log.warn("Message Update refused - status {}: {}", status, reason)
+              else log.error("Message Update Failed - {}", reason, cause.orNull)
+              // a backend reply carries its message to the caller; a failed call (cause) or an empty message answers without body
+              if (cause.isEmpty && reason.nonEmpty) complete(Router.errorStatus(status), Map("message" -> reason))
+              else complete(Router.errorStatus(status))
           }
         }
       }
