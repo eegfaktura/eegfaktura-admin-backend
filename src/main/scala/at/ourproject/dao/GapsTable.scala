@@ -22,10 +22,12 @@ object SupplyGaps {
   // warn once per outage: set at the first miss, cleared by the next successful read
   private val missingLogged = new AtomicBoolean(false)
 
-  @tailrec private def undefinedTable(ex: Throwable): Boolean = ex match {
+  // the cause chain is walked to a fixed depth, so a cyclic chain cannot spin
+  @tailrec private def undefinedTable(ex: Throwable, depth: Int = 10): Boolean = ex match {
     case null => false
+    case _ if depth == 0 => false
     case sql: SQLException if sql.getSQLState == UndefinedTable => true
-    case other => if (other.getCause eq other) false else undefinedTable(other.getCause)
+    case other => undefinedTable(other.getCause, depth - 1)
   }
 
   /**
