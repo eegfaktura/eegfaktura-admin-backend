@@ -35,6 +35,7 @@ class SupplyGapsSpec extends AnyWordSpecLike with Matchers with ScalaFutures {
 
     "answer no gaps, with one warning per outage, while the table is missing" in {
       LogCapture(classOf[SupplyGaps.type].getName.stripSuffix("$"), Some(Level.WARN)) { log =>
+        SupplyGaps.orNoneIfTableMissing(Future.successful(Nil)).futureValue // a new outage, whatever ran before
         SupplyGaps.orNoneIfTableMissing(Future.failed(missing)).futureValue shouldBe empty
         SupplyGaps.orNoneIfTableMissing(Future.failed(new RuntimeException("wrapped", missing))).futureValue shouldBe empty
         log.events.map(_.getLevel) shouldBe List(Level.WARN)
