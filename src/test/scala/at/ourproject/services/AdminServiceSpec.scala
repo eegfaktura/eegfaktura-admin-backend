@@ -88,7 +88,8 @@ class AdminServiceSpec extends AnyWordSpecLike with Matchers with BeforeAndAfter
         ("INACTIVESINCE", "TE100002", participant, meter, Map("processState" -> "ACTIVE")),
         ("ACTIVESINCE", "TE100002", participant, meter, Map("processState" -> "ACTIVE")),
         ("PARTICIPANT", "TE100002", participant, None, Map("processState" -> "ACTIVE")),
-        ("EEG", "TE100002", None, None, Map("processState" -> "ACTIVE")))
+        ("EEG", "TE100002", None, None, Map("processState" -> "ACTIVE")),
+        ("SUPPLYGAP", "TE100002", participant, meter, Map("processState" -> "ACTIVE")))
     }
 
     "reply MessageUpdateFail 500 when the gRPC call fails" in {

@@ -20,6 +20,7 @@ object UpdateClassEnum extends Enumeration {
   val ACTIVESINCE: UpdateClassEnum.Value = Value("ACTIVESINCE")
   val PARTICIPANT: UpdateClassEnum.Value = Value("PARTICIPANT")
   val EEG: UpdateClassEnum.Value = Value("EEG")
+  val SUPPLYGAP: UpdateClassEnum.Value = Value("SUPPLYGAP")
 }
 
 case class UpdateMessage(updateClass: UpdateClassEnum.Value, tenant: String, participantId: Option[String], meteringPoint: Option[String], value: Map[String, String])
@@ -40,7 +41,8 @@ object AdminService {
     UpdateClassEnum.INACTIVESINCE -> UpdateEegRequest.UPDATE_CLASS.INACTIVESINCE,
     UpdateClassEnum.ACTIVESINCE -> UpdateEegRequest.UPDATE_CLASS.ACTIVESINCE,
     UpdateClassEnum.PARTICIPANT -> UpdateEegRequest.UPDATE_CLASS.PARTICIPANT,
-    UpdateClassEnum.EEG -> UpdateEegRequest.UPDATE_CLASS.EEG)
+    UpdateClassEnum.EEG -> UpdateEegRequest.UPDATE_CLASS.EEG,
+    UpdateClassEnum.SUPPLYGAP -> UpdateEegRequest.UPDATE_CLASS.SUPPLYGAP)
 
   /** An EEG update names no participant; only the updates of a metering point name one. */
   private def request(msg: UpdateMessage): UpdateEegRequest = {

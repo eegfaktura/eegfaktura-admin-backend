@@ -20,7 +20,7 @@ object ParticipantsRepository {
   private[dao] def withMeters(rows: Seq[(EegParticipant, Option[EegMeteringPoint])]): Seq[EegParticipant] =
     rows.groupBy(_._1.id).values.map(tuples => tuples.head._1.copy(meters = tuples.flatMap(_._2))).toSeq
 }
-class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: ExecutionContext) extends EegParticipantsRepositoryComponent with ParticipantsTable with MetersTable with Profile {
+class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: ExecutionContext) extends EegParticipantsRepositoryComponent with ParticipantsTable with MetersTable with GapsTable with Profile {
   import ParticipantsRepository.withMeters
 
   override val profile: JdbcProfile = p
@@ -33,7 +33,10 @@ class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: Executio
       m <- meters if p.id === m.participantId
     } yield (p, m)
 
-    db.run(innerJoin.result).map(rows => withMeters(rows.map { case (p, m) => (p, Some(m)) }).headOption)
+    db.run(innerJoin.result).map(rows => withMeters(rows.map { case (p, m) => (p, Some(m)) }).headOption).flatMap {
+      case Some(p) => gapRows(p.tenant).map(rows => Some(withGaps(p, rows)))
+      case None => Future.successful(None)
+    }
   }
 
   // Each participant with its own meters. A participant without a meter is listed only if the community has a meter
@@ -44,6 +47,15 @@ class ParticipantsRepository(db: Database, p: JdbcProfile)(implicit ec: Executio
       .joinLeft(meters).on((p, m) => p.id === m.participantId && m.tenant === p.tenant)
 
   override def getFullParticipantByTenant(tenant: String): Future[Seq[EegParticipant]] =
-    db.run(fullParticipantsQuery(tenant).result).map(withMeters)
+    for {
+      found <- db.run(fullParticipantsQuery(tenant).result).map(withMeters)
+      rows <- gapRows(tenant)
+    } yield found.map(withGaps(_, rows))
+
+  // One query per tenant; the gaps are assigned to the meters in memory (no query per meter).
+  private def gapRows(tenant: String): Future[Seq[GapRow]] = db.run(gaps.filter(_.tenant === tenant).result)
+
+  private def withGaps(p: EegParticipant, rows: Seq[GapRow]): EegParticipant =
+    p.copy(meters = SupplyGaps.attach(p.meters, rows))
 
 }
