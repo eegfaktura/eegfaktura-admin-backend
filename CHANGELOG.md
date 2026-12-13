@@ -17,7 +17,7 @@ this changelog highlights the changes relevant for overview and operations.
   `gaps: [{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}]`, ascending by `from`, `[]` without gaps, read from
   `base.meteringpoint_gap` (one query per tenant for the participant list). Needs eegfaktura-backend with the table
   (platform#310) and the `SUPPLYGAP` class. Deploy order: eegfaktura-backend with migration 20261212120000 (base.meteringpoint_gap, backend #196)
-  and the SUPPLYGAP class (backend #197) before admin-backend in every zone — without the table every participant list
+  and the SUPPLYGAP class (backend #197) before admin-backend in every zone â€” without the table every participant list
   answers 500.
 
 ### Changed
