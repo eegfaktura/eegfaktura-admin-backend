@@ -30,7 +30,7 @@ class MetersRepository(db: Database, p: JdbcProfile)(implicit ec: ExecutionConte
       .filter(_.meteringPoint ===meteringPoint)
       .result.headOption).flatMap {
       case Some(m) =>
-        db.run(gapsOfParticipant(tenant, participantId).filter(_.meteringPoint === meteringPoint).result)
+        SupplyGaps.orNoneIfTableMissing(db.run(gapsOfParticipant(tenant, participantId).filter(_.meteringPoint === meteringPoint).result))
           .map(rows => Some(m.copy(gaps = SupplyGaps.of(rows, tenant, participantId, meteringPoint))))
       case None => Future.successful(None)
     }

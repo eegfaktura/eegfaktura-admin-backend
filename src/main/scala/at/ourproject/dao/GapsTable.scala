@@ -1,8 +1,14 @@
 package at.ourproject.dao
 
+import java.sql.SQLException
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicBoolean
 
+import org.slf4j.LoggerFactory
 import slick.lifted.ProvenShape
+
+import scala.annotation.tailrec
+import scala.concurrent.{ExecutionContext, Future}
 
 /** A stored supply gap of a metering point (platform#310); the table belongs to eegfaktura-backend, read only here. */
 case class SupplyGap(from: LocalDate, to: LocalDate)
@@ -11,6 +17,29 @@ case class SupplyGap(from: LocalDate, to: LocalDate)
 case class GapRow(tenant: String, meteringPoint: String, participantId: String, from: java.sql.Date, to: java.sql.Date)
 
 object SupplyGaps {
+  private val log = LoggerFactory.getLogger(getClass)
+  private val UndefinedTable = "42P01"
+  // warn once per outage: set at the first miss, cleared by the next successful read
+  private val missingLogged = new AtomicBoolean(false)
+
+  @tailrec private def undefinedTable(ex: Throwable): Boolean = ex match {
+    case null => false
+    case sql: SQLException if sql.getSQLState == UndefinedTable => true
+    case other => if (other.getCause eq other) false else undefinedTable(other.getCause)
+  }
+
+  /**
+   * The gap rows of a read; no gaps (and a warning, once) while base.meteringpoint_gap does not exist yet, e.g. when
+   * admin-backend runs before the eegfaktura-backend migration. Any other error still fails the read.
+   */
+  def orNoneIfTableMissing(read: Future[Seq[GapRow]])(implicit ec: ExecutionContext): Future[Seq[GapRow]] =
+    read.map { rows => missingLogged.set(false); rows }.recover {
+      case ex if undefinedTable(ex) =>
+        if (missingLogged.compareAndSet(false, true))
+          log.warn("base.meteringpoint_gap does not exist (eegfaktura-backend migration missing or rolled back); answering without supply gaps")
+        Nil
+    }
+
   /** The gaps of the rows that belong to the metering point, ascending by from. */
   def of(rows: Seq[GapRow], tenant: String, participantId: String, meteringPoint: String): Seq[SupplyGap] =
     rows
