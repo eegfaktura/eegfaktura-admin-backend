@@ -132,9 +132,48 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
   }
 
   "usernameCandidates" should {
-    "start with the username and then append 2 to 9" in {
-      KeycloakClient.usernameCandidates("MusterMa") shouldBe
-        List("MusterMa", "MusterMa2", "MusterMa3", "MusterMa4", "MusterMa5", "MusterMa6", "MusterMa7", "MusterMa8", "MusterMa9")
+    "start with the username and then append 2 to 99" in {
+      val candidates = KeycloakClient.usernameCandidates("MusterMa")
+      candidates.take(3) shouldBe List("MusterMa", "MusterMa2", "MusterMa3")
+      candidates.last shouldBe "MusterMa99"
+      candidates should have size 99
+    }
+  }
+
+  "createUser" should {
+    import jakarta.ws.rs.core.Response
+    import java.lang.reflect.{InvocationHandler, Method, Proxy}
+    import org.keycloak.admin.client.resource.{UserResource, UsersResource}
+
+    def proxy[T](iface: Class[T])(answer: (String, Array[AnyRef]) => AnyRef): T =
+      Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
+        override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef = answer(m.getName, args)
+      }).asInstanceOf[T]
+
+    // Keycloak with usernames that are taken; `created` holds the usernames of the new accounts
+    class Taken(taken: String => Boolean) extends KeycloakClient(null, null) {
+      val created = scala.collection.mutable.ListBuffer[String]()
+      override protected def users: UsersResource = proxy(classOf[UsersResource]) {
+        case ("create", Array(u: UserRepresentation)) if taken(u.getUsername) => Response.status(409).build()
+        case ("create", Array(u: UserRepresentation)) =>
+          created += u.getUsername
+          Response.created(java.net.URI.create("http://keycloak/users/user-1")).build()
+        case ("get", _) => proxy(classOf[UserResource])((_, _) => null)
+        case _ => null
+      }
+    }
+    val person = KeycloakClient.User(None, "Maria", "Mustermann", "a@test.local", None)
+
+    "create the tenth account with the same username prefix (platform#202)" in {
+      val nine = KeycloakClient.usernameCandidates("MusterMa").take(9).toSet
+      val kc = new Taken(nine)
+      kc.createUser(person, "RC100001", Nil)
+      kc.created shouldBe List("MusterMa10")
+    }
+
+    "refuse with a readable message when no username is free" in {
+      val e = the[KeycloakClient.AccountRefused] thrownBy new Taken(_ => true).createUser(person, "RC100001", Nil)
+      e.getMessage shouldBe KeycloakClient.NoFreeUsername
     }
   }
 

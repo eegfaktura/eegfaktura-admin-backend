@@ -74,6 +74,10 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
         } else response
       }
       val response = create(candidates)
+      if (response.getStatus == 409 && user.username.isEmpty) {
+        response.close()
+        throw new AccountRefused(KeycloakClient.NoFreeUsername)
+      }
       log.info(s"CREATE USER RESPONSE: ${response.getStatus}")
       val userId = CreatedResponseUtil.getCreatedId(response)
 
@@ -90,6 +94,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
       // Join groups to user
       for (g <- userGroups) userResource.joinGroup(g.getId)
     } catch {
+      case e: AccountRefused => throw e
       case e: Exception => throw new RuntimeException(s"Cannot create User: ${e.getMessage}", e)
     }
   }
@@ -276,6 +281,8 @@ object KeycloakClient {
 
   val LessRights = "Es gibt schon einen Account mit dieser E-Mail-Adresse, er hat bisher weniger Rechte. Die Rechte gelten für alle seine EEGs: bitte in Keycloak klären."
 
+  val NoFreeUsername = "Für diesen Namen ist kein Benutzername mehr frei. Bitte den Account in Keycloak anlegen."
+
   /** The groups that grant rights; an existing account is not raised to them (platform#166). */
   val RightsGroups: Set[String] = Set("EEG_ADMIN")
 
@@ -288,8 +295,8 @@ object KeycloakClient {
     tenants.asJson.noSpaces
   }
 
-  /** The username, then the username with 2 … 9 appended. */
-  def usernameCandidates(base: String): List[String] = base :: (2 to 9).map(i => s"$base$i").toList
+  /** The username, then the username with 2 … 99 appended. */
+  def usernameCandidates(base: String): List[String] = base :: (2 to 99).map(i => s"$base$i").toList
 
   private def jsonList(value: String): Option[List[String]] = io.circe.parser.decode[List[String]](value).toOption
   private def jsonString(value: String): Option[String] = io.circe.parser.decode[String](value).toOption
