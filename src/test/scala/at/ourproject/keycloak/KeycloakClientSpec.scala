@@ -151,7 +151,7 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       }).asInstanceOf[T]
 
     // Keycloak with usernames that are taken; `created` holds the usernames of the new accounts
-    class Taken(taken: String => Boolean) extends KeycloakClient(null, null) {
+    class Taken(taken: String => Boolean, byEmail: List[UserRepresentation] = Nil) extends KeycloakClient(null, null) {
       val created = scala.collection.mutable.ListBuffer[String]()
       override protected def users: UsersResource = proxy(classOf[UsersResource]) {
         case ("create", Array(u: UserRepresentation)) if taken(u.getUsername) => Response.status(409).build()
@@ -159,6 +159,7 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
           created += u.getUsername
           Response.created(java.net.URI.create("http://keycloak/users/user-1")).build()
         case ("get", _) => proxy(classOf[UserResource])((_, _) => null)
+        case (search, _) if search.startsWith("search") => java.util.Arrays.asList(byEmail: _*)
         case _ => null
       }
     }
@@ -174,6 +175,21 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     "refuse with a readable message when no username is free" in {
       val e = the[KeycloakClient.AccountRefused] thrownBy new Taken(_ => true).createUser(person, "RC100001", Nil)
       e.getMessage shouldBe KeycloakClient.NoFreeUsername
+    }
+
+    "name the e-mail when another request created the account in the meantime" in {
+      val other = new UserRepresentation()
+      other.setId("user-2")
+      val e = the[KeycloakClient.AccountRefused] thrownBy
+        new Taken(_ => true, List(other)).createUser(person, "RC100001", Nil)
+      e.getMessage shouldBe KeycloakClient.EmailTaken
+    }
+
+    "not replace a given username that is taken" in {
+      val kc = new Taken(_ == "chosen")
+      val e = the[RuntimeException] thrownBy kc.createUser(person.copy(username = Some("chosen")), "RC100001", Nil)
+      e should not be a[KeycloakClient.AccountRefused]
+      kc.created shouldBe empty
     }
   }
 

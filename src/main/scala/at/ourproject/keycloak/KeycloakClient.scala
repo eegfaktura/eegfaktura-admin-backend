@@ -76,7 +76,9 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
       val response = create(candidates)
       if (response.getStatus == 409 && user.username.isEmpty) {
         response.close()
-        throw new AccountRefused(KeycloakClient.NoFreeUsername)
+        // 409 also means "e-mail taken": another request may have created the account since the check
+        throw new AccountRefused(
+          if (findUserId(user.email).isDefined) KeycloakClient.EmailTaken else KeycloakClient.NoFreeUsername)
       }
       log.info(s"CREATE USER RESPONSE: ${response.getStatus}")
       val userId = CreatedResponseUtil.getCreatedId(response)
@@ -280,6 +282,8 @@ object KeycloakClient {
   val EmailNotVerified = "Es gibt schon einen Account mit dieser E-Mail-Adresse, die Adresse ist dort aber nicht bestätigt. Bitte in Keycloak prüfen."
 
   val LessRights = "Es gibt schon einen Account mit dieser E-Mail-Adresse, er hat bisher weniger Rechte. Die Rechte gelten für alle seine EEGs: bitte in Keycloak klären."
+
+  val EmailTaken = "Für diese E-Mail-Adresse wurde gerade ein Account angelegt. Bitte noch einmal versuchen."
 
   val NoFreeUsername = "Für diesen Namen ist kein Benutzername mehr frei. Bitte den Account in Keycloak anlegen."
 
