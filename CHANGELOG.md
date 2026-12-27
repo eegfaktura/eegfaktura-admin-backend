@@ -11,6 +11,20 @@ README); the release moves them here.
 
 ## [Unreleased]
 
+## [1.7.1] – 2026-12-27
+
+### Changed
+- **CHANGELOG entries as one file per pull request in `changelog.d/`** (decided 2026-12-14): pull requests no longer
+  conflict at `[Unreleased]`; the release folds the files into this CHANGELOG (format in `changelog.d/README.md`). CI
+  skips commits that change only `CHANGELOG.md` and `changelog.d/` (release pull requests), as before for
+  `CHANGELOG.md` alone.
+
+### Fixed
+- **A login can be created even if nine others share its username prefix** (platform#202). The username is built from
+  the name; admin-backend tried it and the variants 2 to 9, then the account failed with 500. It now tries up to 99.
+  If none is free, `POST /eeg/account` answers 409 with a readable message instead of 500; a registration
+  (`POST /eeg`) reports the account as failed with the same message.
+
 ## [1.7.0] – 2026-12-13
 
 ### Changed (contract with eegfaktura-admin)
