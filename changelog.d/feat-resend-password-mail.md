@@ -8,16 +8,19 @@
   - `POST /eeg/account/remove?tenant=<id>` with `{"username"}` takes one EEG from the account; its other EEGs stay.
   - `POST /eeg/account/lock` with `{"username", "locked"}` locks the whole account and ends its sessions, also the
     consents for registered providers, or unlocks it.
-  - `POST /eeg/account/update` with `{"username", "firstname", "lastname", "email"}`; the username stays, a new address
+  - `POST /eeg/account/update` with `{"username", "firstname", "lastname"}` and optionally `"email"`; the username stays, a new address
     counts as verified, one that another account has is refused (409).
-  - `GET /eeg/accounts/search?q=<text>` finds accounts of all EEGs by name, e-mail or username (at least 3 characters)
+  - `POST /eeg/accounts/search` with `{"text"}` finds accounts of all EEGs by name, e-mail or username (at least 3 characters)
     and answers `{accounts, more}` with at most 50 accounts.
 - Accounts with the realm role `superuser` and technical accounts are protected: these changes are refused (409).
 - `GET /eeg/accounts` also returns `tenants` (all EEGs of the account) and `protected`.
 - The result of each account of `POST /eeg/account` and `POST /eeg/register` has `mailFailed`: the account exists, but
-  the mail to set the password could not be sent.
+  the mail to set the password could not be sent. For an existing account that is locked, `message` says so.
 - Each change to an account writes one log line (`event.action=account.*`) with the Keycloak ids of the acting person
   (`user.id`) and of the changed account (`user.target.id`), without name or e-mail.
+
+### Fixed
+- An account without a password is no longer reported as linked when its first password could not be set.
 
 ### Changed
 - **The link in the mail to set the password is valid for 3 days** (platform#325), also for a new account; before, the

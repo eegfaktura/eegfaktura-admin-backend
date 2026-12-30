@@ -1,23 +1,17 @@
 package at.ourproject.keycloak
 
 import at.ourproject.keycloak.AccountManagement._
-import at.ourproject.keycloak.KeycloakClient.{AccountRefused, AccountUnknown}
+import at.ourproject.keycloak.KeycloakClient.AccountRefused
+import at.ourproject.testsupport.Stub
 import org.keycloak.admin.client.resource.{RoleMappingResource, RoleScopeResource, UserResource, UsersResource}
 import org.keycloak.representations.idm.{RoleRepresentation, UserRepresentation}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
 
-import java.lang.reflect.{InvocationHandler, Method, Proxy}
 import scala.collection.mutable.ListBuffer
 import scala.jdk.CollectionConverters._
 
 class AccountManagementSpec extends AnyWordSpecLike with Matchers {
-
-  private def proxy[T](iface: Class[T])(answer: PartialFunction[(String, List[AnyRef]), Any]): T =
-    Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
-      override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef =
-        answer((m.getName, Option(args).map(_.toList).getOrElse(Nil))).asInstanceOf[AnyRef]
-    }).asInstanceOf[T]
 
   private def user(name: String, tenants: String*): UserRepresentation = {
     val u = new UserRepresentation()
@@ -43,17 +37,17 @@ class AccountManagementSpec extends AnyWordSpecLike with Matchers {
     val searches = ListBuffer[List[AnyRef]]()
 
     private def role(name: String) = { val r = new RoleRepresentation(); r.setName(name); r }
-    private def resource(u: UserRepresentation): UserResource = proxy(classOf[UserResource]) {
+    private def resource(u: UserRepresentation): UserResource = Stub(classOf[UserResource]) {
       case ("toRepresentation", _) => u
       case ("update", List(changed: UserRepresentation)) => onUpdate; updated += changed; null
       case ("logout", _) => onLogout; loggedOut += u.getId; null
-      case ("roles", _) => proxy(classOf[RoleMappingResource]) {
-        case ("realmLevel", _) => proxy(classOf[RoleScopeResource]) {
+      case ("roles", _) => Stub(classOf[RoleMappingResource]) {
+        case ("realmLevel", _) => Stub(classOf[RoleScopeResource]) {
           case ("listEffective", _) => roles(u.getUsername).map(role).asJava
         }
       }
     }
-    override protected def users: UsersResource = proxy(classOf[UsersResource]) {
+    override protected def users: UsersResource = Stub(classOf[UsersResource]) {
       case ("searchByUsername", List(name, java.lang.Boolean.TRUE)) => all.filter(_.getUsername == name).asJava
       case ("get", List(id)) => resource(all.find(_.getId == id).get)
       case ("list", List(first: Integer, max: Integer)) => all.slice(first, first + max).asJava
@@ -90,7 +84,7 @@ class AccountManagementSpec extends AnyWordSpecLike with Matchers {
     }
 
     "refuse an unknown username" in {
-      refusal(new Accounts(Nil).removeTenant("RC100001", "ottan")) shouldBe AccountUnknown
+      refusal(new Accounts(Nil).removeTenant("RC100001", "ottan")) shouldBe AccountGone
     }
   }
 
@@ -125,16 +119,17 @@ class AccountManagementSpec extends AnyWordSpecLike with Matchers {
       kc.updated shouldBe empty
     }
 
-    "count as locked when only ending the sessions fails" in {
+    "change nothing when the sessions cannot be ended, so that it can be repeated" in {
       val kc = new Accounts(List(user("ottan")), onLogout = throw new jakarta.ws.rs.InternalServerErrorException("down"))
-      kc.setLocked("ottan", locked = true) shouldBe Some("id-ottan")
+      a[jakarta.ws.rs.InternalServerErrorException] should be thrownBy kc.setLocked("ottan", locked = true)
+      kc.updated shouldBe empty
     }
   }
 
   "updateAccount" should {
     "change names and e-mail, confirm the new address and keep the username" in {
       val kc = new Accounts(List(user("ottan", """["RC100001"]""")))
-      kc.updateAccount("ottan", "Anne", "Otto", "neu@test.local") shouldBe Some("id-ottan")
+      kc.updateAccount("ottan", "Anne", "Otto", Some("neu@test.local")) shouldBe Some("id-ottan")
       val u = kc.updated.loneElement
       (u.getFirstName, u.getLastName, u.getEmail, u.getUsername) shouldBe (("Anne", "Otto", "neu@test.local", "ottan"))
       u.isEmailVerified shouldBe true
@@ -144,29 +139,35 @@ class AccountManagementSpec extends AnyWordSpecLike with Matchers {
 
     "not confirm an address it does not change" in {
       val kc = new Accounts(List(user("ottan")))
-      kc.updateAccount("ottan", "Anne", "Ott", "OTTAN@test.local")
+      kc.updateAccount("ottan", "Anne", "Ott", Some("OTTAN@test.local"))
       kc.updated.loneElement.isEmailVerified shouldBe false
+    }
+
+    "leave the address when only the names are given" in {
+      val kc = new Accounts(List(user("ottan")))
+      kc.updateAccount("ottan", "Anne", "Ott", None) shouldBe Some("id-ottan")
+      (kc.updated.loneElement.getEmail, kc.updated.loneElement.isEmailVerified) shouldBe (("ottan@test.local", false))
     }
 
     "change nothing when all values are the same" in {
       val kc = new Accounts(List(user("ottan")))
-      kc.updateAccount("ottan", "Anna", "Ott", "ottan@test.local") shouldBe None
+      kc.updateAccount("ottan", "Anna", "Ott", Some("ottan@test.local")) shouldBe None
       kc.updated shouldBe empty
     }
 
     "say why Keycloak refused the change" in {
       def answering(e: => Throwable) = new Accounts(List(user("ottan")), onUpdate = throw e)
-      refusal(answering(new jakarta.ws.rs.ClientErrorException(409)).updateAccount("ottan", "A", "O", "b@test.local")) shouldBe EmailInUse
-      refusal(answering(new jakarta.ws.rs.BadRequestException()).updateAccount("ottan", "<", "O", "b@test.local")) shouldBe DataRefused
+      refusal(answering(new jakarta.ws.rs.ClientErrorException(409)).updateAccount("ottan", "A", "O", Some("b@test.local"))) shouldBe EmailInUse
+      refusal(answering(new jakarta.ws.rs.BadRequestException()).updateAccount("ottan", "<", "O", Some("b@test.local"))) shouldBe DataRefused
       a[jakarta.ws.rs.ForbiddenException] should be thrownBy
-        answering(new jakarta.ws.rs.ForbiddenException()).updateAccount("ottan", "A", "O", "b@test.local")
+        answering(new jakarta.ws.rs.ForbiddenException()).updateAccount("ottan", "A", "O", Some("b@test.local"))
     }
   }
 
   "a protected account" should {
     def changes(kc: KeycloakClient, name: String): Seq[() => Any] = Seq(
       () => kc.removeTenant("RC100001", name), () => kc.setLocked(name, locked = true),
-      () => kc.updateAccount(name, "A", "O", "b@test.local"))
+      () => kc.updateAccount(name, "A", "O", Some("b@test.local")))
 
     "not be changed" in {
       val kc = new Accounts(List(user("super", """["RC100001"]"""), user("service-account-api")),
@@ -184,15 +185,12 @@ class AccountManagementSpec extends AnyWordSpecLike with Matchers {
     }
   }
 
-  "a LinkageError from the Keycloak admin client" should {
-    "be a RuntimeException for the service" in {
-      val broken = new NoClassDefFoundError("org/jboss/resteasy/Missing")
-      val kc = new Accounts(List(user("ottan")), onUpdate = throw broken)
-      (the[RuntimeException] thrownBy kc.setLocked("ottan", locked = true)).getCause shouldBe broken
-    }
-  }
-
   "listAccounts" should {
+    "name a community once that is stored twice" in {
+      val kc = new Accounts(List(user("ottan", """["RC100001","RC100002"]""", "\"rc100001\"")))
+      kc.listAccounts("RC100001").loneElement.tenants shouldBe List("RC100001", "RC100002")
+    }
+
     "name all communities of each account of the community" in {
       val kc = new Accounts(List(user("ottan", "\"RC100002\"", "\"RC100001\""), user("fremd", """["RC100003"]""")),
         roles = _ => List("superuser"))

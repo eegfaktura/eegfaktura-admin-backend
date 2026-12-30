@@ -3,9 +3,9 @@ package at.ourproject.routes
 import at.ourproject.keycloak.AccountManagement.AccountSearch
 import at.ourproject.keycloak.KeycloakClient.AccountView
 import at.ourproject.services.AccountService._
-import at.ourproject.services.RegisterService.{AccountUser, Command}
+import at.ourproject.services.RegisterService.Command
 import at.ourproject.testsupport.RouteCalls
-import at.ourproject.testsupport.RouteCalls.{call, get, json, post}
+import at.ourproject.testsupport.RouteCalls.{call, json, post}
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko.actor.testkit.typed.scaladsl.ActorTestKit
 import org.apache.pekko.actor.typed.ActorSystem
@@ -35,7 +35,7 @@ class AccountRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfte
         case ResendPasswordMail(tenant, name, by, to) => received.add(("mail", tenant, name, by)); to ! AccountReply(code, "text")
         case RemoveAccount(tenant, name, by, to) => received.add(("remove", tenant, name, by)); to ! AccountReply(code, "text")
         case LockAccount(name, locked, by, to) => received.add(("lock", name, locked, by)); to ! AccountReply(code, "text")
-        case UpdateAccount(name, user, by, to) => received.add(("update", name, user, by)); to ! AccountReply(code, "text")
+        case UpdateAccount(name, first, last, email, by, to) => received.add(("update", name, first, last, email, by)); to ! AccountReply(code, "text")
         case SearchAccounts(text, to) => received.add(("search", text)); to ! SearchReply(code, AccountSearch(List(anna), more = true), "text")
         case _ =>
       }
@@ -51,8 +51,9 @@ class AccountRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfte
     post("/eeg/account/remove?tenant=TE100002", """{"username":"ottan"}""") -> (("remove", "TE100002", "ottan", "sub")),
     post("/eeg/account/lock", """{"username":"ottan","locked":true}""") -> (("lock", "ottan", true, "sub")),
     post("/eeg/account/update", """{"username":"ottan","firstname":"Anna","lastname":"Ott","email":"a@test.local"}""") ->
-      (("update", "ottan", AccountUser("Anna", "Ott", "a@test.local"), "sub")))
-  private val search = get("/eeg/accounts/search?q=anna%20ott")
+      (("update", "ottan", "Anna", "Ott", Some("a@test.local"), "sub")),
+    post("/eeg/account/update", """{"username":"ottan","firstname":"Anna","lastname":"Ott"}""") -> (("update", "ottan", "Anna", "Ott", None, "sub")))
+  private val search = post("/eeg/accounts/search", """{"text":"anna ott"}""")
 
   "the account changes" should {
     "pass the input and the caller's Keycloak id on" in {
@@ -75,7 +76,7 @@ class AccountRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAndAfte
     }
   }
 
-  "GET /eeg/accounts/search" should {
+  "POST /eeg/accounts/search" should {
     "answer with the accounts, their communities and whether they are protected" in {
       val f = new Fixture()
       val (status, body) = call(f.route, search)

@@ -1,11 +1,12 @@
 package at.ourproject.keycloak
 
 import at.ourproject.keycloak.AccountManagement._
-import at.ourproject.keycloak.KeycloakClient.{AccountRefused, AccountUnknown, AccountView, hasTenant, tenantsOf}
+import at.ourproject.keycloak.KeycloakClient.{AccountRefused, AccountView, hasTenant, tenantsOf}
 import org.keycloak.admin.client.resource.{UserResource, UsersResource}
 import org.keycloak.representations.idm.UserRepresentation
 import org.slf4j.Logger
 
+import java.util.Locale
 import scala.util.control.NonFatal
 
 /**
@@ -32,25 +33,24 @@ trait AccountManagement extends KeycloakAccounts {
 
   def setLocked(username: String, locked: Boolean): Option[String] = change(username) { (account, user) =>
     if (user.isEnabled == locked) {
+      // Keycloak already refuses a disabled account; the logout keeps its old sessions from working again once it is
+      // unlocked. It comes first: when it fails, nothing is changed and the operator can lock again.
+      if (locked) account.logout()
       user.setEnabled(!locked)
       account.update(user)
-      // Keycloak already refuses a disabled account; this keeps its old sessions from working again once it is unlocked
-      if (locked) try account.logout() catch {
-        case e @ (NonFatal(_) | _: LinkageError) => log.warn("Could not end the sessions of a locked account", e)
-      }
       true
     } else false
   }
 
-  def updateAccount(username: String, firstname: String, lastname: String, email: String): Option[String] =
+  def updateAccount(username: String, firstname: String, lastname: String, email: Option[String]): Option[String] =
     change(username) { (account, user) =>
-      val sameEmail = Option(user.getEmail).exists(_.equalsIgnoreCase(email))
-      if (sameEmail && user.getFirstName == firstname && user.getLastName == lastname) false
+      val newEmail = email.filterNot(e => Option(user.getEmail).exists(_.equalsIgnoreCase(e)))
+      if (newEmail.isEmpty && user.getFirstName == firstname && user.getLastName == lastname) false
       else {
         user.setFirstName(firstname)
         user.setLastName(lastname)
-        if (!sameEmail) {
-          user.setEmail(email)
+        newEmail.foreach { e =>
+          user.setEmail(e)
           // the operator vouches for the address, as for a new account
           user.setEmailVerified(true)
         }
@@ -78,26 +78,22 @@ trait AccountManagement extends KeycloakAccounts {
         email = Option(u.getEmail).getOrElse(""),
         enabled = u.isEnabled,
         passwordPending = KeycloakClient.passwordPending(u),
-        tenants = tenantsOf(KeycloakClient.tenantValues(u)).sorted,
+        tenants = tenantsOf(KeycloakClient.tenantValues(u)).distinctBy(_.toUpperCase(Locale.ROOT)).sorted,
         `protected` = shownAsProtected(u))
     }.sortBy(a => (a.lastname.toLowerCase, a.firstname.toLowerCase))
 
   /** The account with exactly this username. */
   protected def accountOf(username: String): UserResource =
     users.searchByUsername(username, true).asScala.headOption.map(u => users.get(u.getId))
-      .getOrElse(throw new AccountRefused(AccountUnknown))
+      .getOrElse(throw new AccountRefused(AccountGone))
 
   /** Runs `f`, which says whether it changed the account; the Keycloak id of a changed account. */
-  private def change(username: String)(f: (UserResource, UserRepresentation) => Boolean): Option[String] =
-    try {
-      val account = accountOf(username)
-      val user = account.toRepresentation
-      if (isProtected(user)) throw new AccountRefused(ProtectedAccount)
-      if (f(account, user)) Some(user.getId) else None
-    } catch {
-      // as RuntimeException: a LinkageError (platform#190) would leave the Try of the service
-      case e: LinkageError => throw new RuntimeException(e)
-    }
+  private def change(username: String)(f: (UserResource, UserRepresentation) => Boolean): Option[String] = {
+    val account = accountOf(username)
+    val user = account.toRepresentation
+    if (isProtected(user)) throw new AccountRefused(ProtectedAccount)
+    if (f(account, user)) Some(user.getId) else None
+  }
 
   /** Support accounts (also with the role from a group) and the technical accounts of Keycloak clients. */
   private def isProtected(user: UserRepresentation): Boolean =
@@ -107,7 +103,7 @@ trait AccountManagement extends KeycloakAccounts {
   /** For the lists: an account whose roles cannot be read cannot be changed either. */
   private def shownAsProtected(user: UserRepresentation): Boolean =
     try isProtected(user) catch {
-      case e @ (NonFatal(_) | _: LinkageError) =>
+      case e: Throwable if NonFatal(e) || e.isInstanceOf[LinkageError] =>
         log.warn("Could not read the roles of an account, shown as protected", e)
         true
     }
@@ -123,6 +119,7 @@ object AccountManagement {
   val SuperuserRole = "superuser"
   private val ServiceAccountPrefix = "service-account-"
 
+  val AccountGone = "Es gibt keinen Account mit diesem Benutzernamen."
   val ProtectedAccount = "Das ist ein Support-Account oder ein technischer Account. Er kann nur in Keycloak geändert werden."
   val EmailInUse = "Es gibt schon einen anderen Account mit dieser E-Mail-Adresse."
   val DataRefused = "Keycloak nimmt diese Angaben nicht an. Bitte Name und E-Mail-Adresse prüfen."

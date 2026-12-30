@@ -148,7 +148,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
                                userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): KeycloakClient.EnsuredAccount =
       if (failing(user.email)) throw failure
       else if (refusing(user.email)) throw new KeycloakClient.AccountRefused(KeycloakClient.LessRights)
-      else if (existing.contains(user.email)) { linked.add(tenant); KeycloakClient.EnsuredAccount(AccountStatus.linked, "id-1") }
+      else if (existing.contains(user.email)) { linked.add(tenant); KeycloakClient.EnsuredAccount(AccountStatus.linked, "id-1", locked = user.email.startsWith("locked")) }
       else { created.add(user -> tenant); KeycloakClient.EnsuredAccount(AccountStatus.created, "id-1", mailFailed = user.email.startsWith("nomail")) }
     override def listAccounts(tenant: String): List[KeycloakClient.AccountView] =
       if (brokenTenants.contains(tenant)) throw new RuntimeException("keycloak down")
@@ -393,11 +393,13 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
 
   "AddAccount" should {
     "reply 200 with the result" in {
-      val service = testKit.spawn(RegisterService(new FakeAccounts(existing = Set("linked@test.local"))))
+      val service = testKit.spawn(RegisterService(new FakeAccounts(existing = Set("linked@test.local", "locked@test.local"))))
       val probe = testKit.createTestProbe[Command]()
 
       service ! AddAccount("TE100002", AccountUser("Alt", "Account", "linked@test.local"), "support-1", probe.ref)
       probe.expectMessage(10.seconds, AddAccountResponse(200, AccountResult("linked@test.local", "linked", "")))
+      service ! AddAccount("TE100002", AccountUser("Alt", "Account", "locked@test.local"), "support-1", probe.ref)
+      probe.expectMessage(10.seconds, AddAccountResponse(200, AccountResult("locked@test.local", "linked", KeycloakClient.AccountDisabled)))
     }
 
     "say that the mail to set the password failed, and log who created which account" in {

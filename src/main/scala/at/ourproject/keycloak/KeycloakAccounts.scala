@@ -27,8 +27,8 @@ trait KeycloakAccounts {
   /** Lock (and end the sessions of) or unlock the whole account. */
   def setLocked(username: String, locked: Boolean): Option[String]
 
-  /** Change names and e-mail; the username stays. */
-  def updateAccount(username: String, firstname: String, lastname: String, email: String): Option[String]
+  /** Change names and, if given, the e-mail; the username stays. */
+  def updateAccount(username: String, firstname: String, lastname: String, email: Option[String]): Option[String]
 
   /** The accounts of all communities with each word of the text in username, names or e-mail. */
   def searchAccounts(text: String): AccountSearch

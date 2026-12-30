@@ -15,6 +15,6 @@ class UnexpectedAccounts extends KeycloakAccounts {
   override def resendPasswordMail(tenant: String, username: String): String = unexpected
   override def removeTenant(tenant: String, username: String): Option[String] = unexpected
   override def setLocked(username: String, locked: Boolean): Option[String] = unexpected
-  override def updateAccount(username: String, firstname: String, lastname: String, email: String): Option[String] = unexpected
+  override def updateAccount(username: String, firstname: String, lastname: String, email: Option[String]): Option[String] = unexpected
   override def searchAccounts(text: String): AccountSearch = unexpected
 }

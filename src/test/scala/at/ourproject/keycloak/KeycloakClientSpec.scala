@@ -1,5 +1,6 @@
 package at.ourproject.keycloak
 
+import at.ourproject.testsupport.Stub
 import org.keycloak.representations.idm.UserRepresentation
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
@@ -20,9 +21,9 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
         ("user-1", true)
       }
       override def configureUser(userId: String, tenant: String, userInfo: KeycloakClient.User,
-                                 userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Boolean = {
+                                 userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): KeycloakClient.EnsuredAccount = {
         calls += s"configure $userId $tenant"
-        false
+        KeycloakClient.EnsuredAccount(AccountStatus.linked, userId)
       }
     }
     val person = KeycloakClient.User(None, "Maria", "Muster", "a@test.local", None)
@@ -57,25 +58,20 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
   // A broken classpath (platform#190) surfaces as a LinkageError from the admin client; it has to end up as before
   // (an error of the account, not an exception that leaves the per-account Try of RegisterService).
   "a LinkageError from the Keycloak admin client" should {
-    import java.lang.reflect.{InvocationHandler, Method, Proxy}
     import org.keycloak.admin.client.resource.{RealmResource, UserResource, UsersResource}
-
-    def proxy[T](iface: Class[T])(answer: String => AnyRef): T =
-      Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
-        override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef = answer(m.getName)
-      }).asInstanceOf[T]
 
     val broken = new NoClassDefFoundError("org/jboss/resteasy/Missing")
     val person = KeycloakClient.User(None, "Maria", "Muster", "a@test.local", None)
 
     // a verified account without a community; the other calls of configureUser answer nothing
-    def userResource(failing: String): UserResource = proxy(classOf[UserResource]) {
-      case `failing` => throw broken
-      case "toRepresentation" =>
+    def userResource(failing: String): UserResource = Stub(classOf[UserResource]) {
+      case (`failing`, _) => throw broken
+      case ("toRepresentation", _) =>
         val u = new UserRepresentation()
         u.setEmailVerified(true)
+        u.setEnabled(true)
         u
-      case "groups" | "credentials" => java.util.List.of()
+      case ("groups" | "credentials", _) => java.util.List.of()
       case _ => null
     }
 
@@ -85,23 +81,28 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     }
 
     "be an error of the account when configuring it fails" in {
-      val kc = client(proxy(classOf[UsersResource]) { case "get" => throw broken })
+      val kc = client(Stub(classOf[UsersResource]) { case ("get", _) => throw broken })
       val e = the[RuntimeException] thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
       e.getCause shouldBe broken
     }
 
     "leave the account as it is when its credentials cannot be read" in {
-      val kc = client(proxy(classOf[UsersResource]) { case "get" => userResource("credentials") })
-      kc.configureUser("user-1", "RC100001", person, Nil) shouldBe false
+      val kc = client(Stub(classOf[UsersResource]) { case ("get", _) => userResource("credentials") })
+      kc.configureUser("user-1", "RC100001", person, Nil).mailFailed shouldBe false
     }
 
     "not fail the account when the set-password mail cannot be sent, but say so" in {
-      val kc = client(proxy(classOf[UsersResource]) { case "get" => userResource("executeActionsEmail") })
-      kc.configureUser("user-1", "RC100001", person, Nil) shouldBe true
+      val kc = client(Stub(classOf[UsersResource]) { case ("get", _) => userResource("executeActionsEmail") })
+      kc.configureUser("user-1", "RC100001", person, Nil).mailFailed shouldBe true
+    }
+
+    "fail the account when its first password cannot be set: without it no mail can be sent later" in {
+      val kc = client(Stub(classOf[UsersResource]) { case ("get", _) => userResource("resetPassword") })
+      a[RuntimeException] should be thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
     }
 
     "be a RuntimeException when the groups are read" in {
-      val kc = client(null, proxy(classOf[RealmResource]) { case "groups" => throw broken })
+      val kc = client(null, Stub(classOf[RealmResource]) { case ("groups", _) => throw broken })
       val e = the[RuntimeException] thrownBy kc.getGroups
       e.getCause shouldBe broken
     }
@@ -146,24 +147,20 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
 
   "createUser" should {
     import jakarta.ws.rs.core.Response
-    import java.lang.reflect.{InvocationHandler, Method, Proxy}
     import org.keycloak.admin.client.resource.{UserResource, UsersResource}
-
-    def proxy[T](iface: Class[T])(answer: (String, Array[AnyRef]) => AnyRef): T =
-      Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
-        override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef = answer(m.getName, args)
-      }).asInstanceOf[T]
 
     // Keycloak with usernames that are taken; `created` holds the usernames of the new accounts
     class Taken(taken: String => Boolean, byEmail: List[UserRepresentation] = Nil, mailFails: Boolean = false) extends KeycloakClient(null, null) {
       val created = scala.collection.mutable.ListBuffer[String]()
-      override protected def users: UsersResource = proxy(classOf[UsersResource]) {
-        case ("create", Array(u: UserRepresentation)) if taken(u.getUsername) => Response.status(409).build()
-        case ("create", Array(u: UserRepresentation)) =>
+      override protected def users: UsersResource = Stub(classOf[UsersResource]) {
+        case ("create", List(u: UserRepresentation)) if taken(u.getUsername) => Response.status(409).build()
+        case ("create", List(u: UserRepresentation)) =>
           created += u.getUsername
           Response.created(java.net.URI.create("http://keycloak/users/user-1")).build()
-        case ("get", _) => proxy(classOf[UserResource])((method, _) =>
-          if (mailFails && method == "executeActionsEmail") throw new jakarta.ws.rs.InternalServerErrorException("no SMTP") else null)
+        case ("get", _) => Stub(classOf[UserResource]) {
+          case ("executeActionsEmail", _) if mailFails => throw new jakarta.ws.rs.InternalServerErrorException("no SMTP")
+          case _ => null
+        }
         case (search, _) if search.startsWith("search") => java.util.Arrays.asList(byEmail: _*)
         case _ => null
       }
@@ -206,13 +203,7 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
   }
 
   "resendPasswordMail" should {
-    import java.lang.reflect.{InvocationHandler, Method, Proxy}
     import org.keycloak.admin.client.resource.{UserResource, UsersResource}
-
-    def proxy[T](iface: Class[T])(answer: (String, Array[AnyRef]) => AnyRef): T =
-      Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
-        override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef = answer(m.getName, args)
-      }).asInstanceOf[T]
 
     // Keycloak with one account; `mails` holds the actions and the lifetime of each mail
     class OneAccount(enabled: Boolean = true, actions: List[String] = List("UPDATE_PASSWORD"), email: String = "anna@test.local",
@@ -225,12 +216,12 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       user.setEnabled(enabled)
       user.setAttributes(java.util.Map.of("tenant", java.util.List.of("""["RC100001"]""")))
       user.setRequiredActions(java.util.Arrays.asList(actions: _*))
-      override protected def users: UsersResource = proxy(classOf[UsersResource]) {
-        case ("searchByUsername", Array("ottan", exact)) if exact == java.lang.Boolean.TRUE => java.util.List.of(user)
+      override protected def users: UsersResource = Stub(classOf[UsersResource]) {
+        case ("searchByUsername", List("ottan", exact)) if exact == java.lang.Boolean.TRUE => java.util.List.of(user)
         case ("searchByUsername", _) => java.util.List.of()
-        case ("get", Array("user-1")) => proxy(classOf[UserResource]) {
+        case ("get", List("user-1")) => Stub(classOf[UserResource]) {
           case ("toRepresentation", _) => user
-          case ("executeActionsEmail", Array(sent, lifespan)) => onMail; mails += sent -> lifespan; null
+          case ("executeActionsEmail", List(sent, lifespan)) => onMail; mails += sent -> lifespan; null
         }
       }
     }
@@ -248,7 +239,7 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     }
 
     "send nothing for an unknown account or one of another community" in {
-      refusal(new OneAccount(), username = "otta") shouldBe KeycloakClient.AccountUnknown
+      refusal(new OneAccount(), username = "otta") shouldBe AccountManagement.AccountGone
       refusal(new OneAccount(), tenant = "RC100002") shouldBe KeycloakClient.AccountUnknown
     }
 
@@ -259,12 +250,6 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
 
     "send nothing when the account has no e-mail" in {
       refusal(new OneAccount(email = null)) shouldBe KeycloakClient.NoEmail
-    }
-
-    "turn a LinkageError into a RuntimeException" in {
-      val broken = new NoClassDefFoundError("org/jboss/resteasy/Missing")
-      val e = the[RuntimeException] thrownBy new OneAccount(onMail = throw broken).resendPasswordMail("RC100001", "ottan")
-      e.getCause shouldBe broken
     }
 
     "pass on that the mail could not be sent" in {

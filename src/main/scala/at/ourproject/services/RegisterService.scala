@@ -83,7 +83,7 @@ object RegisterService {
   /** A person with access to a community; all accounts have the same rights. */
   case class AccountUser(firstname: String, lastname: String, email: String)
 
-  /** status: created, linked (existing account got the community) or failed (message says why); mailFailed: the
+  /** status: created, linked (existing account got the community) or failed; message says why, or that the linked account is locked. mailFailed: the
    * account is there, but the mail to set the password could not be sent. */
   case class AccountResult(email: String, status: String, message: String, mailFailed: Boolean = false)
 
@@ -162,9 +162,13 @@ object RegisterService {
 
   /** Why the account cannot be created, if it cannot. */
   def invalidAccount(user: AccountUser): Option[String] =
-    if (user.firstname.trim.isEmpty || user.lastname.trim.isEmpty) Some("Vorname und Nachname erforderlich")
-    else if (EmailPattern.findFirstIn(user.email.trim).isEmpty) Some("E-Mail-Adresse ungültig")
-    else None
+    invalidName(user.firstname, user.lastname).orElse(invalidEmail(user.email))
+
+  def invalidName(firstname: String, lastname: String): Option[String] =
+    Option.when(firstname.trim.isEmpty || lastname.trim.isEmpty)("Vorname und Nachname erforderlich")
+
+  def invalidEmail(email: String): Option[String] =
+    Option.when(EmailPattern.findFirstIn(email.trim).isEmpty)("E-Mail-Adresse ungültig")
 
   /** A login for the account: Keycloak picks the username, the person gets a random password and a mail. */
   def login(user: AccountUser): User = User(None, user.firstname, user.lastname, user.email, None)
@@ -190,7 +194,7 @@ object RegisterService {
         Try(accounts.ensureAccount(tenant, u, userGroups)) match {
           case Success(account) =>
             AccountLog.changed(if (account.status == AccountStatus.created) "create" else "link", by, account.userId)
-            Outcome(AccountResult(u.email, account.status.toString, "", account.mailFailed))
+            Outcome(AccountResult(u.email, account.status.toString, if (account.locked) KeycloakClient.AccountDisabled else "", account.mailFailed))
           case Failure(e) =>
             log.error(s"Setting up an account for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
             Outcome(AccountResult(u.email, FailedStatus, e.getMessage), refused = e.isInstanceOf[KeycloakClient.AccountRefused])
@@ -293,7 +297,7 @@ object RegisterService {
             replyTo ! ListAccountsResponse(400, Nil, "EEG fehlt oder ungültig")
 
           case ListAccounts(tenant, replyTo) =>
-            Try(accounts.listAccounts(validTenant(tenant).get)) match {
+            AccountService.attempt(accounts.listAccounts(validTenant(tenant).get)) match {
               case Success(accounts) => replyTo ! ListAccountsResponse(200, accounts)
               case Failure(e) =>
                 log.error(s"Listing the accounts of tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)

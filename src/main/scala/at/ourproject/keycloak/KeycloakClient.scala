@@ -124,9 +124,9 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
    * @param tenant User should be part of the tenant
    * @param userInfo The person; only the names are used, for an account without them
    * @param userGroups Expected User Groups to be assigned
-   * @return whether a mail to set the password was needed and failed
+   * @return the linked account: whether it is locked, and whether a mail to set the password was needed and failed
    */
-  def configureUser(userId: String, tenant: String, userInfo: User, userGroups: List[GroupRepresentation]): Boolean = {
+  def configureUser(userId: String, tenant: String, userInfo: User, userGroups: List[GroupRepresentation]): EnsuredAccount = {
     try {
       // users.get never answers null: an unknown id fails at toRepresentation
       val userResource = users.get(userId)
@@ -174,17 +174,14 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
       // Only a user without any credential gets one: a random temporary
       // password plus a mail to set their own. If the credentials cannot be
       // read, nothing is changed — an existing password must never be replaced.
-      try {
-        val creds = userResource.credentials().asScala.toList
-        if (creds.isEmpty) {
-          addCredentials(userResource = userResource, password = KeycloakClient.randomPassword())
-          !sendUpdatePasswordMail(userResource)
-        } else false
-      } catch {
-        case e @ (NonFatal(_) | _: LinkageError) => 
+      val withoutCredentials = try userResource.credentials().asScala.isEmpty catch {
+        case e @ (NonFatal(_) | _: LinkageError) =>
           log.warn("Could not read the credentials of the user, left unchanged", e)
           false
       }
+      if (withoutCredentials) addCredentials(userResource = userResource, password = KeycloakClient.randomPassword())
+      EnsuredAccount(AccountStatus.linked, userId, locked = !user.isEnabled,
+        mailFailed = withoutCredentials && !sendUpdatePasswordMail(userResource))
     } catch {
       case e: IllegalStateException => throw e
       case e @ (NonFatal(_) | _: LinkageError) =>
@@ -201,7 +198,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
   def ensureAccount(tenant: String, user: User, userGroups: List[GroupRepresentation]): EnsuredAccount =
     findUserId(user.email) match {
       case Some(id) =>
-        EnsuredAccount(AccountStatus.linked, id, configureUser(id, tenant, user, userGroups))
+        configureUser(id, tenant, user, userGroups)
       case None =>
         val (id, mailFailed) = createUser(user, tenant, userGroups)
         EnsuredAccount(AccountStatus.created, id, mailFailed)
@@ -231,9 +228,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
     if (!user.isEnabled) throw new AccountRefused(KeycloakClient.AccountDisabled)
     if (!KeycloakClient.passwordPending(user)) throw new AccountRefused(KeycloakClient.PasswordSet)
     if (Option(user.getEmail).forall(_.trim.isEmpty)) throw new AccountRefused(KeycloakClient.NoEmail)
-    // as RuntimeException: a LinkageError (platform#190) would leave the Try of RegisterService
-    try executePasswordMail(userResource)
-    catch { case e: LinkageError => throw new RuntimeException(e) }
+    executePasswordMail(userResource)
     user.getId
   }
 
@@ -297,8 +292,8 @@ object KeycloakClient {
   case class AccountView(username: String, firstname: String, lastname: String, email: String, enabled: Boolean,
                          passwordPending: Boolean, tenants: List[String] = Nil, `protected`: Boolean = false)
 
-  /** mailFailed: the person needs the mail to set their password, but it could not be sent. */
-  case class EnsuredAccount(status: AccountStatus.Value, userId: String, mailFailed: Boolean = false)
+  /** mailFailed: the person needs the mail to set their password, but it could not be sent; locked: an existing account that is locked. */
+  case class EnsuredAccount(status: AccountStatus.Value, userId: String, mailFailed: Boolean = false, locked: Boolean = false)
 
   val EmailNotVerified = "Es gibt schon einen Account mit dieser E-Mail-Adresse, die Adresse ist dort aber nicht bestätigt. Bitte in Keycloak prüfen."
 

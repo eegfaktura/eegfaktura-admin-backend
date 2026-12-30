@@ -3,7 +3,6 @@ package at.ourproject.routes
 import at.ourproject.logging.AccessLog
 import at.ourproject.services.AccountService._
 import at.ourproject.services.RegisterService
-import at.ourproject.services.RegisterService.AccountUser
 import com.github.pjfanning.pekkohttpcirce.FailFastCirceSupport._
 import io.circe.generic.auto._
 import org.apache.pekko.actor.typed.scaladsl.AskPattern.Askable
@@ -15,7 +14,8 @@ import org.apache.pekko.util.Timeout
 object AccountRoutes {
   case class Username(username: String)
   case class Lock(username: String, locked: Boolean)
-  case class Update(username: String, firstname: String, lastname: String, email: String)
+  case class Update(username: String, firstname: String, lastname: String, email: Option[String])
+  case class Search(text: String)
 
   /** The changes to existing accounts below `/eeg`; the caller has checked the role, `by` is the person's Keycloak id. */
   def apply(node: ActorRef[RegisterService.Command], by: String)(implicit timeout: Timeout, scheduler: Scheduler): Route = {
@@ -35,10 +35,11 @@ object AccountRoutes {
         change(LockAccount(lock.username, lock.locked, by, _))
       },
       (AccessLog.path("account", "update") & post & entity(as[Update])) { u =>
-        change(UpdateAccount(u.username, AccountUser(u.firstname, u.lastname, u.email), by, _))
+        change(UpdateAccount(u.username, u.firstname, u.lastname, u.email, by, _))
       },
-      (AccessLog.path("accounts", "search") & get & parameter("q")) { text =>
-        onSuccess(node.ask(SearchAccounts(text, _)).mapTo[SearchReply]) { res =>
+      // POST: the text is a name or an e-mail, in the URL it would be in the access log of the proxy
+      (AccessLog.path("accounts", "search") & post & entity(as[Search])) { search =>
+        onSuccess(node.ask(SearchAccounts(search.text, _)).mapTo[SearchReply]) { res =>
           if (res.code == 200) complete(res.result) else complete(Router.errorStatus(res.code), AccountReply(res.code, res.message))
         }
       }
