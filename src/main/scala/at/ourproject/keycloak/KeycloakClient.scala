@@ -315,8 +315,8 @@ object KeycloakClient {
 
   val PasswordSet = "Das Passwort ist schon gesetzt. Die Person kann „Passwort vergessen?“ auf der Anmeldeseite verwenden."
 
-  /** How long the link in the set-password mail is valid: 7 days instead of the realm's default (platform#325). */
-  val PasswordLinkSeconds: Int = 7 * 24 * 60 * 60
+  /** How long the link in the set-password mail is valid: 3 days instead of the realm's default (platform#325). */
+  val PasswordLinkSeconds: Int = 3 * 24 * 60 * 60
 
   private val UpdatePassword = "UPDATE_PASSWORD"
 

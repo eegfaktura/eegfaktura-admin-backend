@@ -229,10 +229,10 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       e.getMessage
     }
 
-    "mail a link to set the password that is valid for 7 days" in {
+    "mail a link to set the password that is valid for 3 days" in {
       val kc = new OneAccount()
       kc.resendPasswordMail("rc100001", "ottan")
-      kc.mails shouldBe List(java.util.List.of("UPDATE_PASSWORD") -> Integer.valueOf(604800))
+      kc.mails shouldBe List(java.util.List.of("UPDATE_PASSWORD") -> Integer.valueOf(259200))
     }
 
     "send nothing for an unknown account or one of another community" in {
