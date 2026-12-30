@@ -60,6 +60,10 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
       userRepresentation.setEmail(user.email)
       userRepresentation.setAttributes(Map("tenant" -> List(KeycloakClient.tenantAttribute(List(tenant.toUpperCase(Locale.ROOT)))).asJava).asJava)
 
+      // with the account in one call: an account with the community but without the groups would be refused as one
+      // with less rights when the operator tries again
+      userRepresentation.setGroups(userGroups.map(_.getPath).asJava)
+
       // The e-mail is checked before; a conflict here is a username another person already has
       // (same name prefix): try the next candidate. A username given by the operator is used as it is.
       val candidates = user.username match {
@@ -93,9 +97,6 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
       addCredentials(userResource, givenPassword.getOrElse(KeycloakClient.randomPassword()))
       val mailFailed = givenPassword.isEmpty && !sendUpdatePasswordMail(userResource)
 
-      log.info("Apply user groups ...")
-      // Join groups to user
-      for (g <- userGroups) userResource.joinGroup(g.getId)
       (userId, mailFailed)
     } catch {
       case e: AccountRefused => throw e
@@ -164,10 +165,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
         log.debug("Update User Username")
       }
 
-      // Before the password: update() with this representation would drop the required action UPDATE_PASSWORD
-      // that resetPassword adds.
-      userResource.update(withTenantAttribute(user, tenant.toUpperCase(Locale.ROOT)))
-
+      // The community comes last: when a step before fails, the account has got no access and the operator can try again.
       val groups = userResource.groups()
       userGroups.foreach(g => if (!groups.contains(g)) userResource.joinGroup(g.getId))
 
@@ -179,7 +177,14 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends A
           log.warn("Could not read the credentials of the user, left unchanged", e)
           false
       }
-      if (withoutCredentials) addCredentials(userResource = userResource, password = KeycloakClient.randomPassword())
+      if (withoutCredentials) {
+        addCredentials(userResource = userResource, password = KeycloakClient.randomPassword())
+        // the update below would drop the required action UPDATE_PASSWORD that this adds
+        user.setRequiredActions(userResource.toRepresentation.getRequiredActions)
+      }
+
+      userResource.update(withTenantAttribute(user, tenant.toUpperCase(Locale.ROOT)))
+
       EnsuredAccount(AccountStatus.linked, userId, locked = !user.isEnabled,
         mailFailed = withoutCredentials && !sendUpdatePasswordMail(userResource))
     } catch {

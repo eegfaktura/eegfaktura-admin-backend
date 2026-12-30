@@ -108,6 +108,49 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     }
   }
 
+  "linking an account" should {
+    import org.keycloak.admin.client.resource.{UserResource, UsersResource}
+    val group = new org.keycloak.representations.idm.GroupRepresentation()
+    group.setId("g-1"); group.setName("EEG_ADMIN")
+
+    // an account without community, group and credentials; `failing` is the call that fails, `calls` the changes in order
+    class Account(failing: String = "") extends KeycloakClient(null, null) {
+      val calls = scala.collection.mutable.ListBuffer[String]()
+      private var actions = List.empty[String]
+      private def changed(call: String, name: String): AnyRef =
+        if (name == failing) throw new jakarta.ws.rs.InternalServerErrorException("down") else { calls += call; null }
+      override protected def users: UsersResource = Stub(classOf[UsersResource]) { case ("get", _) => Stub(classOf[UserResource]) {
+        case ("toRepresentation", _) =>
+          val u = new UserRepresentation()
+          u.setEmailVerified(true)
+          u.setEnabled(true)
+          u.setRequiredActions(java.util.Arrays.asList(actions: _*))
+          u
+        case ("groups" | "credentials", _) => java.util.List.of()
+        case ("joinGroup", _) => changed("group", "joinGroup")
+        case ("resetPassword", _) => changed("password", "resetPassword"); actions = List("UPDATE_PASSWORD"); null
+        case ("update", List(u: UserRepresentation)) =>
+          changed(s"tenant ${u.getAttributes.get("tenant")} ${u.getRequiredActions}", "update")
+        case ("executeActionsEmail", _) => changed("mail", "executeActionsEmail")
+      } }
+    }
+    val person = KeycloakClient.User(None, "Maria", "Muster", "a@test.local", None)
+
+    "give the community last and keep the pending password action" in {
+      val kc = new Account()
+      kc.configureUser("user-1", "RC100001", person, List(group))
+      kc.calls shouldBe List("group", "password", """tenant [["RC100001"]] [UPDATE_PASSWORD]""", "mail")
+    }
+
+    "not give the community when a step before fails, so that it can be repeated" in {
+      Seq("joinGroup", "resetPassword").foreach { step =>
+        val kc = new Account(step)
+        a[RuntimeException] should be thrownBy kc.configureUser("user-1", "RC100001", person, List(group))
+        kc.calls.filter(_.startsWith("tenant")) shouldBe empty
+      }
+    }
+  }
+
   "buildUsername" should {
     "take 6 characters of the last name and 2 of the first name" in {
       client.buildUsername("Maria", "Mustermann") shouldBe "MusterMa"
@@ -152,10 +195,12 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     // Keycloak with usernames that are taken; `created` holds the usernames of the new accounts
     class Taken(taken: String => Boolean, byEmail: List[UserRepresentation] = Nil, mailFails: Boolean = false) extends KeycloakClient(null, null) {
       val created = scala.collection.mutable.ListBuffer[String]()
+      val groups = scala.collection.mutable.ListBuffer[java.util.List[String]]()
       override protected def users: UsersResource = Stub(classOf[UsersResource]) {
         case ("create", List(u: UserRepresentation)) if taken(u.getUsername) => Response.status(409).build()
         case ("create", List(u: UserRepresentation)) =>
           created += u.getUsername
+          groups += u.getGroups
           Response.created(java.net.URI.create("http://keycloak/users/user-1")).build()
         case ("get", _) => Stub(classOf[UserResource]) {
           case ("executeActionsEmail", _) if mailFails => throw new jakarta.ws.rs.InternalServerErrorException("no SMTP")
@@ -172,6 +217,14 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       val kc = new Taken(nine)
       kc.createUser(person, "RC100001", Nil)
       kc.created shouldBe List("MusterMa10")
+    }
+
+    "create the account together with its groups" in {
+      val group = new org.keycloak.representations.idm.GroupRepresentation()
+      group.setPath("/EEG_ADMIN")
+      val kc = new Taken(_ => false)
+      kc.createUser(person, "RC100001", List(group))
+      kc.groups shouldBe List(java.util.List.of("/EEG_ADMIN"))
     }
 
     "answer with the id and whether the set-password mail failed" in {

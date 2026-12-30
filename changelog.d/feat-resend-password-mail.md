@@ -20,6 +20,8 @@
   (`user.id`) and of the changed account (`user.target.id`), without name or e-mail.
 
 ### Fixed
+- When creating or linking an account failed halfway, a second try was refused ("weniger Rechte") and the account had to be
+  corrected in Keycloak. The groups are now set together with a new account, and an existing one gets the EEG last.
 - An account without a password is no longer reported as linked when its first password could not be set.
 
 ### Changed

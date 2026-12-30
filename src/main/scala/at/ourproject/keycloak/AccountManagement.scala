@@ -34,7 +34,7 @@ trait AccountManagement extends KeycloakAccounts {
   def setLocked(username: String, locked: Boolean): Option[String] = change(username) { (account, user) =>
     if (user.isEnabled == locked) {
       // Keycloak already refuses a disabled account; the logout keeps its old sessions from working again once it is
-      // unlocked. It comes first: when it fails, nothing is changed and the operator can lock again.
+      // unlocked. It comes first: when it fails, the account is not locked and the operator can try again.
       if (locked) account.logout()
       user.setEnabled(!locked)
       account.update(user)

@@ -433,6 +433,17 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     }
   }
 
+  "AddAccount with a broken classpath (platform#190)" should {
+    "answer and keep the actor running" in {
+      val service = testKit.spawn(RegisterService(new FakeAccounts(failing = Set("fails@test.local"), failure = new NoClassDefFoundError("org/Missing"))))
+      val probe = testKit.createTestProbe[Command]()
+      Seq("fails@test.local" -> 500, "neu@test.local" -> 200).foreach { case (email, status) =>
+        service ! AddAccount("TE100002", AccountUser("Neu", "Account", email), "support-1", probe.ref)
+        probe.expectMessageType[AddAccountResponse](10.seconds).status shouldBe status
+      }
+    }
+  }
+
   "ListAccounts" should {
     "reply with the accounts, or 500 when Keycloak fails" in {
       val service = testKit.spawn(RegisterService(new FakeAccounts(brokenTenants = Set("BROKEN"))))

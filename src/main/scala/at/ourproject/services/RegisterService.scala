@@ -191,7 +191,7 @@ object RegisterService {
       case Some(reason) => Outcome(AccountResult(user.email, FailedStatus, reason))
       case None =>
         val u = user.copy(firstName = user.firstName.trim, lastName = user.lastName.trim, email = user.email.trim)
-        Try(accounts.ensureAccount(tenant, u, userGroups)) match {
+        AccountService.attempt(accounts.ensureAccount(tenant, u, userGroups)) match {
           case Success(account) =>
             AccountLog.changed(if (account.status == AccountStatus.created) "create" else "link", by, account.userId)
             Outcome(AccountResult(u.email, account.status.toString, if (account.locked) KeycloakClient.AccountDisabled else "", account.mailFailed))
