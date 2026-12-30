@@ -142,6 +142,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
                              failure: => Throwable = new RuntimeException("keycloak down")) extends KeycloakAccounts {
     val created = new ConcurrentLinkedQueue[(KeycloakClient.User, String)]()
     val linked = new ConcurrentLinkedQueue[String]()
+    val mailed = new ConcurrentLinkedQueue[(String, String)]()
     override def getGroups: List[org.keycloak.representations.idm.GroupRepresentation] = Nil
     override def ensureAccount(tenant: String, user: KeycloakClient.User,
                                userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): AccountStatus.Value =
@@ -152,6 +153,10 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
     override def listAccounts(tenant: String): List[KeycloakClient.AccountView] =
       if (brokenTenants.contains(tenant)) throw new RuntimeException("keycloak down")
       else List(KeycloakClient.AccountView("ottan", "Anna", "Ott", "anna@test.local", enabled = true, passwordPending = true))
+    override def resendPasswordMail(tenant: String, username: String): Unit =
+      if (failing(username)) throw failure
+      else if (refusing(username)) throw new KeycloakClient.AccountRefused(KeycloakClient.PasswordSet)
+      else mailed.add(tenant -> username)
   }
 
   /** No account has the e-mail yet. */
@@ -319,6 +324,7 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       override def ensureAccount(tenant: String, user: KeycloakClient.User,
                                  userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): AccountStatus.Value = unexpected
       override def listAccounts(tenant: String): List[KeycloakClient.AccountView] = unexpected
+      override def resendPasswordMail(tenant: String, username: String): Unit = unexpected
     }
 
     def refused(registration: Eeg) = {
@@ -435,6 +441,26 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       probe.expectMessageType[ListAccountsResponse](10.seconds).status shouldBe 500
       service ! ListAccounts("", probe.ref)
       probe.expectMessageType[ListAccountsResponse](10.seconds).status shouldBe 400
+    }
+  }
+
+  "ResendPasswordMail" should {
+    "reply 200, or say why no mail was sent" in {
+      val kc = new FakeAccounts(failing = Set("broken"), refusing = Set("active"))
+      val service = testKit.spawn(RegisterService(kc))
+      val probe = testKit.createTestProbe[Command]()
+
+      service ! ResendPasswordMail("TE100002", " ottan ", probe.ref)
+      probe.expectMessage(10.seconds, PasswordMailResponse(200, ""))
+      service ! ResendPasswordMail("TE100002", "active", probe.ref)
+      probe.expectMessage(10.seconds, PasswordMailResponse(409, KeycloakClient.PasswordSet))
+      service ! ResendPasswordMail("TE100002", "broken", probe.ref)
+      probe.expectMessage(10.seconds, PasswordMailResponse(500, PasswordMailFailed))
+      service ! ResendPasswordMail("TE100002", " ", probe.ref)
+      probe.expectMessageType[PasswordMailResponse](10.seconds).status shouldBe 400
+      service ! ResendPasswordMail("TE 100002", "ottan", probe.ref)
+      probe.expectMessageType[PasswordMailResponse](10.seconds).status shouldBe 400
+      kc.mailed.toArray.toList shouldBe List("TE100002" -> "ottan")
     }
   }
 

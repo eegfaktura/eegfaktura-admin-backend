@@ -102,6 +102,11 @@ object RegisterService {
   case class ListAccounts(tenant: String, replyTo: ActorRef[Command]) extends Command
   case class ListAccountsResponse(status: Int, accounts: List[AccountView], message: String = "") extends Command
 
+  case class PasswordMail(username: String)
+
+  case class ResendPasswordMail(tenant: String, username: String, replyTo: ActorRef[Command]) extends Command
+  case class PasswordMailResponse(status: Int, message: String) extends Command
+
   case class PontonRegister(tenant: String, rcNumber: String, pontonInfo: PontonInfo, replyTo: ActorRef[Command]) extends Command
   case class PontonRegisterResponse(status: Int, message: String) extends Command
 
@@ -122,6 +127,8 @@ object RegisterService {
 
   /** New communities are registered with dynamic allocation only (E6, platform#229); existing ones keep theirs. */
   val StaticAllocationRefused: String = "Neue Gemeinschaften können nur mit dynamischer Aufteilung registriert werden."
+
+  val PasswordMailFailed: String = "Die Mail konnte nicht gesendet werden. Bitte später noch einmal versuchen."
 
   /** The gRPC value of each community type, without a default (never REGIONAL for an unknown type). */
   val GrpcGridArea: Map[GridArea, RegisterEegRequest.GRID_AREA] = Map(
@@ -294,6 +301,18 @@ object RegisterService {
               case Failure(e) =>
                 log.error(s"Listing the accounts of tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
                 replyTo ! ListAccountsResponse(500, Nil, "Accounts konnten nicht geladen werden")
+            }
+
+          case ResendPasswordMail(tenant, username, replyTo) if validTenant(tenant).isEmpty || username.trim.isEmpty =>
+            replyTo ! PasswordMailResponse(400, "EEG oder Benutzername fehlt oder ungültig")
+
+          case ResendPasswordMail(tenant, username, replyTo) =>
+            Try(accounts.resendPasswordMail(validTenant(tenant).get, username.trim)) match {
+              case Success(_) => replyTo ! PasswordMailResponse(200, "")
+              case Failure(e: KeycloakClient.AccountRefused) => replyTo ! PasswordMailResponse(409, e.getMessage)
+              case Failure(e) =>
+                log.error(s"Sending the set-password mail for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
+                replyTo ! PasswordMailResponse(500, PasswordMailFailed)
             }
 
           case PontonRegister(_, _, pontonInfo, replyTo) if pontonInfo.pontonCommType == PontonCommType.MAIL =>

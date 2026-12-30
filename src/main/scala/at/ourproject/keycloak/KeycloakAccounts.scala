@@ -13,4 +13,7 @@ trait KeycloakAccounts {
 
   /** The accounts with access to the community. */
   def listAccounts(tenant: String): List[AccountView]
+
+  /** Send the mail to set the password again; refused (AccountRefused) unless the account still has to set it. */
+  def resendPasswordMail(tenant: String, username: String): Unit
 }

@@ -193,6 +193,63 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     }
   }
 
+  "resendPasswordMail" should {
+    import java.lang.reflect.{InvocationHandler, Method, Proxy}
+    import org.keycloak.admin.client.resource.{UserResource, UsersResource}
+
+    def proxy[T](iface: Class[T])(answer: (String, Array[AnyRef]) => AnyRef): T =
+      Proxy.newProxyInstance(iface.getClassLoader, Array[Class[_]](iface), new InvocationHandler {
+        override def invoke(p: AnyRef, m: Method, args: Array[AnyRef]): AnyRef = answer(m.getName, args)
+      }).asInstanceOf[T]
+
+    // Keycloak with one account; `mails` holds the actions and the lifetime of each mail
+    class OneAccount(enabled: Boolean = true, actions: List[String] = List("UPDATE_PASSWORD"),
+                     onMail: => Unit = ()) extends KeycloakClient(null, null) {
+      val mails = scala.collection.mutable.ListBuffer[(AnyRef, AnyRef)]()
+      private val user = new UserRepresentation()
+      user.setId("user-1")
+      user.setUsername("ottan")
+      user.setEnabled(enabled)
+      user.setAttributes(java.util.Map.of("tenant", java.util.List.of("""["RC100001"]""")))
+      user.setRequiredActions(java.util.Arrays.asList(actions: _*))
+      override protected def users: UsersResource = proxy(classOf[UsersResource]) {
+        case ("searchByUsername", Array("ottan", exact)) if exact == java.lang.Boolean.TRUE => java.util.List.of(user)
+        case ("searchByUsername", _) => java.util.List.of()
+        case ("get", Array("user-1")) => proxy(classOf[UserResource]) {
+          case ("toRepresentation", _) => user
+          case ("executeActionsEmail", Array(sent, lifespan)) => onMail; mails += sent -> lifespan; null
+        }
+      }
+    }
+
+    def refusal(kc: OneAccount, tenant: String = "RC100001", username: String = "ottan"): String = {
+      val e = the[KeycloakClient.AccountRefused] thrownBy kc.resendPasswordMail(tenant, username)
+      kc.mails shouldBe empty
+      e.getMessage
+    }
+
+    "mail a link to set the password that is valid for 7 days" in {
+      val kc = new OneAccount()
+      kc.resendPasswordMail("rc100001", "ottan")
+      kc.mails shouldBe List(java.util.List.of("UPDATE_PASSWORD") -> Integer.valueOf(604800))
+    }
+
+    "send nothing for an unknown account or one of another community" in {
+      refusal(new OneAccount(), username = "otta") shouldBe KeycloakClient.AccountUnknown
+      refusal(new OneAccount(), tenant = "RC100002") shouldBe KeycloakClient.AccountUnknown
+    }
+
+    "send nothing when the account is disabled or the password is set" in {
+      refusal(new OneAccount(enabled = false)) shouldBe KeycloakClient.AccountDisabled
+      refusal(new OneAccount(actions = Nil)) shouldBe KeycloakClient.PasswordSet
+    }
+
+    "pass on that the mail could not be sent" in {
+      val kc = new OneAccount(onMail = throw new jakarta.ws.rs.InternalServerErrorException("no SMTP"))
+      a[jakarta.ws.rs.InternalServerErrorException] should be thrownBy kc.resendPasswordMail("RC100001", "ottan")
+    }
+  }
+
   "tenantAttribute" should {
     "write a JSON list that hasTenant reads back" in {
       val a = KeycloakClient.tenantAttribute(List("RC100001"))

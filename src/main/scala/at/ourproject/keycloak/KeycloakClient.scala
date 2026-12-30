@@ -225,9 +225,26 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
         lastname = Option(u.getLastName).getOrElse(""),
         email = Option(u.getEmail).getOrElse(""),
         enabled = u.isEnabled,
-        passwordPending = Option(u.getRequiredActions).exists(_.contains("UPDATE_PASSWORD"))))
+        passwordPending = KeycloakClient.passwordPending(u)))
       .sortBy(a => (a.lastname.toLowerCase, a.firstname.toLowerCase))
   }
+
+  /**
+   * Mail the person a new link to set their password (platform#325). Only for an account of the community that is
+   * enabled and still has to set it; a failure to send is thrown, the operator sees it.
+   */
+  def resendPasswordMail(tenant: String, username: String): Unit = {
+    val userResource = users.searchByUsername(username, true).asScala.headOption.map(u => users.get(u.getId))
+      .getOrElse(throw new AccountRefused(KeycloakClient.AccountUnknown))
+    val user = userResource.toRepresentation
+    if (!hasTenant(tenantValues(user), tenant)) throw new AccountRefused(KeycloakClient.AccountUnknown)
+    if (!user.isEnabled) throw new AccountRefused(KeycloakClient.AccountDisabled)
+    if (!KeycloakClient.passwordPending(user)) throw new AccountRefused(KeycloakClient.PasswordSet)
+    executePasswordMail(userResource)
+  }
+
+  private def executePasswordMail(userResource: UserResource): Unit =
+    userResource.executeActionsEmail(List(KeycloakClient.UpdatePassword).asJava, Integer.valueOf(KeycloakClient.PasswordLinkSeconds))
 
   /**
    * Ask Keycloak to mail the user a link to set their own password. A failure
@@ -236,7 +253,7 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
    */
   private def sendUpdatePasswordMail(userResource: UserResource): Unit = {
     try {
-      userResource.executeActionsEmail(List("UPDATE_PASSWORD").asJava)
+      executePasswordMail(userResource)
     } catch {
       case e @ (NonFatal(_) | _: LinkageError) => log.warn("Could not send the set-password mail to the user", e)
     }
@@ -286,6 +303,21 @@ object KeycloakClient {
   val EmailTaken = "Für diese E-Mail-Adresse wurde gerade ein Account angelegt. Bitte noch einmal versuchen."
 
   val NoFreeUsername = "Für diesen Namen ist kein Benutzername mehr frei. Bitte den Account in Keycloak anlegen."
+
+  val AccountUnknown = "Es gibt keinen Account mit diesem Benutzernamen in dieser EEG."
+
+  val AccountDisabled = "Der Account ist deaktiviert."
+
+  val PasswordSet = "Das Passwort ist schon gesetzt. Die Person kann „Passwort vergessen?“ auf der Anmeldeseite verwenden."
+
+  /** How long the link in the set-password mail is valid: 7 days instead of the realm's default (platform#325). */
+  val PasswordLinkSeconds: Int = 7 * 24 * 60 * 60
+
+  private val UpdatePassword = "UPDATE_PASSWORD"
+
+  /** Does the person still have to set their password? */
+  private def passwordPending(user: UserRepresentation): Boolean =
+    Option(user.getRequiredActions).exists(_.contains(UpdatePassword))
 
   /** The groups that grant rights; an existing account is not raised to them (platform#166). */
   val RightsGroups: Set[String] = Set("EEG_ADMIN")
