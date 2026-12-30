@@ -240,7 +240,10 @@ class KeycloakClient(keycloakAdminClient: Keycloak, realmName: String) extends K
     if (!hasTenant(tenantValues(user), tenant)) throw new AccountRefused(KeycloakClient.AccountUnknown)
     if (!user.isEnabled) throw new AccountRefused(KeycloakClient.AccountDisabled)
     if (!KeycloakClient.passwordPending(user)) throw new AccountRefused(KeycloakClient.PasswordSet)
-    executePasswordMail(userResource)
+    if (Option(user.getEmail).forall(_.trim.isEmpty)) throw new AccountRefused(KeycloakClient.NoEmail)
+    // as RuntimeException: a LinkageError (platform#190) would leave the Try of RegisterService
+    try executePasswordMail(userResource)
+    catch { case e: LinkageError => throw new RuntimeException(e) }
   }
 
   private def executePasswordMail(userResource: UserResource): Unit =
@@ -307,6 +310,8 @@ object KeycloakClient {
   val AccountUnknown = "Es gibt keinen Account mit diesem Benutzernamen in dieser EEG."
 
   val AccountDisabled = "Der Account ist deaktiviert."
+
+  val NoEmail = "Der Account hat keine E-Mail-Adresse. Bitte in Keycloak ergänzen."
 
   val PasswordSet = "Das Passwort ist schon gesetzt. Die Person kann „Passwort vergessen?“ auf der Anmeldeseite verwenden."
 

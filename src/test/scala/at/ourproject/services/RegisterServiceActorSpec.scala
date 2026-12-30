@@ -455,11 +455,11 @@ class RegisterServiceActorSpec extends AnyWordSpecLike with Matchers with Before
       service ! ResendPasswordMail("TE100002", "active", probe.ref)
       probe.expectMessage(10.seconds, PasswordMailResponse(409, KeycloakClient.PasswordSet))
       service ! ResendPasswordMail("TE100002", "broken", probe.ref)
-      probe.expectMessage(10.seconds, PasswordMailResponse(500, PasswordMailFailed))
+      probe.expectMessage(10.seconds, PasswordMailResponse(502, PasswordMailFailed))
       service ! ResendPasswordMail("TE100002", " ", probe.ref)
-      probe.expectMessageType[PasswordMailResponse](10.seconds).status shouldBe 400
+      probe.expectMessageType[PasswordMailResponse](10.seconds).code shouldBe 400
       service ! ResendPasswordMail("TE 100002", "ottan", probe.ref)
-      probe.expectMessageType[PasswordMailResponse](10.seconds).status shouldBe 400
+      probe.expectMessageType[PasswordMailResponse](10.seconds).code shouldBe 400
       kc.mailed.toArray.toList shouldBe List("TE100002" -> "ottan")
     }
   }

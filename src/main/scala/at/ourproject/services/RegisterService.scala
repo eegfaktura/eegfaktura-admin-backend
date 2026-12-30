@@ -105,7 +105,7 @@ object RegisterService {
   case class PasswordMail(username: String)
 
   case class ResendPasswordMail(tenant: String, username: String, replyTo: ActorRef[Command]) extends Command
-  case class PasswordMailResponse(status: Int, message: String) extends Command
+  case class PasswordMailResponse(code: Int, message: String) extends Command
 
   case class PontonRegister(tenant: String, rcNumber: String, pontonInfo: PontonInfo, replyTo: ActorRef[Command]) extends Command
   case class PontonRegisterResponse(status: Int, message: String) extends Command
@@ -312,7 +312,7 @@ object RegisterService {
               case Failure(e: KeycloakClient.AccountRefused) => replyTo ! PasswordMailResponse(409, e.getMessage)
               case Failure(e) =>
                 log.error(s"Sending the set-password mail for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
-                replyTo ! PasswordMailResponse(500, PasswordMailFailed)
+                replyTo ! PasswordMailResponse(UpstreamFailed, PasswordMailFailed)
             }
 
           case PontonRegister(_, _, pontonInfo, replyTo) if pontonInfo.pontonCommType == PontonCommType.MAIL =>

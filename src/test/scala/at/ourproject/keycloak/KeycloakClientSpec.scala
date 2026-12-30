@@ -203,12 +203,13 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       }).asInstanceOf[T]
 
     // Keycloak with one account; `mails` holds the actions and the lifetime of each mail
-    class OneAccount(enabled: Boolean = true, actions: List[String] = List("UPDATE_PASSWORD"),
+    class OneAccount(enabled: Boolean = true, actions: List[String] = List("UPDATE_PASSWORD"), email: String = "anna@test.local",
                      onMail: => Unit = ()) extends KeycloakClient(null, null) {
       val mails = scala.collection.mutable.ListBuffer[(AnyRef, AnyRef)]()
       private val user = new UserRepresentation()
       user.setId("user-1")
       user.setUsername("ottan")
+      user.setEmail(email)
       user.setEnabled(enabled)
       user.setAttributes(java.util.Map.of("tenant", java.util.List.of("""["RC100001"]""")))
       user.setRequiredActions(java.util.Arrays.asList(actions: _*))
@@ -242,6 +243,16 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
     "send nothing when the account is disabled or the password is set" in {
       refusal(new OneAccount(enabled = false)) shouldBe KeycloakClient.AccountDisabled
       refusal(new OneAccount(actions = Nil)) shouldBe KeycloakClient.PasswordSet
+    }
+
+    "send nothing when the account has no e-mail" in {
+      refusal(new OneAccount(email = null)) shouldBe KeycloakClient.NoEmail
+    }
+
+    "turn a LinkageError into a RuntimeException" in {
+      val broken = new NoClassDefFoundError("org/jboss/resteasy/Missing")
+      val e = the[RuntimeException] thrownBy new OneAccount(onMail = throw broken).resendPasswordMail("RC100001", "ottan")
+      e.getCause shouldBe broken
     }
 
     "pass on that the mail could not be sent" in {

@@ -84,7 +84,7 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                         ref => RegisterService.ResendPasswordMail(tenant, mail.username, ref)
                       )(keycloakTimeout, scheduler).mapTo[RegisterService.PasswordMailResponse]
                       onSuccess(processFuture) { res =>
-                        complete(StatusCodes.getForKey(res.status).getOrElse(StatusCodes.InternalServerError), res)
+                        if (res.code == 200) complete(res) else complete(Router.errorStatus(res.code), res)
                       }
                     }
                   }
