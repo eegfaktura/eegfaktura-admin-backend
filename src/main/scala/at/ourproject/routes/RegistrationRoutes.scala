@@ -9,7 +9,7 @@ import org.apache.pekko.http.scaladsl.server.directives.Credentials
 import org.apache.pekko.util.Timeout
 import at.ourproject.logging.AccessLog
 import at.ourproject.services.RegisterService
-import at.ourproject.services.RegisterService.{AccountUser, Eeg, PasswordMail, PontonRegInfo}
+import at.ourproject.services.RegisterService.{AccountUser, Eeg, PontonRegInfo}
 import com.github.pjfanning.pekkohttpcirce.FailFastCirceSupport._
 import io.circe.generic.auto._
 
@@ -28,13 +28,13 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
   private val registrationRoutes = {
     concat(
       pathPrefix("eeg") {
-        RoleDirectives.superuserOnly(akkaAuthenticator) {
+        RoleDirectives.superuser(akkaAuthenticator) { user =>
           AccessLog.path("register") {
             pathEndOrSingleSlash {
               post {
                 keycloakRequest { AccessLog.withTenant(entity(as[Eeg]))(_.tenant) { eeg =>
                   val processFuture: Future[RegisterService.ResponseCommand] = node.ask(
-                    ref => RegisterService.RegisterEeg(eeg, ref)
+                    ref => RegisterService.RegisterEeg(eeg, user.subject, ref)
                   )(keycloakTimeout, scheduler).mapTo[RegisterService.ResponseCommand]
                   onSuccess(processFuture) {
                     case res: RegisterService.EegRegistered => complete(StatusCodes.Created, res)
@@ -63,28 +63,12 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
               pathEndOrSingleSlash {
                 post { keycloakRequest {
                   AccessLog.tenantParameter { tenant =>
-                    entity(as[AccountUser]) { user =>
+                    entity(as[AccountUser]) { account =>
                       val processFuture: Future[RegisterService.AddAccountResponse] = node.ask(
-                        ref => RegisterService.AddAccount(tenant, user, ref)
+                        ref => RegisterService.AddAccount(tenant, account, user.subject, ref)
                       )(keycloakTimeout, scheduler).mapTo[RegisterService.AddAccountResponse]
                       onSuccess(processFuture) { res =>
                         complete(StatusCodes.getForKey(res.status).getOrElse(StatusCodes.InternalServerError), res.result)
-                      }
-                    }
-                  }
-                } }
-              }
-            } ~
-            AccessLog.path("passwordMail") {
-              pathEndOrSingleSlash {
-                post { keycloakRequest {
-                  AccessLog.tenantParameter { tenant =>
-                    entity(as[PasswordMail]) { mail =>
-                      val processFuture: Future[RegisterService.PasswordMailResponse] = node.ask(
-                        ref => RegisterService.ResendPasswordMail(tenant, mail.username, ref)
-                      )(keycloakTimeout, scheduler).mapTo[RegisterService.PasswordMailResponse]
-                      onSuccess(processFuture) { res =>
-                        if (res.code == 200) complete(res) else complete(Router.errorStatus(res.code), res)
                       }
                     }
                   }
@@ -103,7 +87,8 @@ class RegistrationRoutes(akkaAuthenticator: Credentials => Future[Option[Authent
                   }
                 }
               } }
-            }
+            } ~
+            keycloakRequest { AccountRoutes(node, user.subject)(keycloakTimeout, scheduler) }
         }
       }
     )

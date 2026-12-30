@@ -7,7 +7,7 @@ import at.energydash.admin.{RegisterPontonRequest, RegisterPontonServiceClient}
 import at.ourproject.admin.{AdminEegServiceClient, UpdateEegRequest}
 import at.ourproject.keycloak.{AccountStatus, KeycloakAccounts, KeycloakClient}
 import at.ourproject.keycloak.KeycloakClient.{AccountView, User}
-import at.ourproject.logging.LogContext
+import at.ourproject.logging.{AccountLog, LogContext}
 import at.ourproject.register.{RegisterEegRequest, RegisterEegServiceClient}
 import io.circe.{Decoder, Encoder}
 import org.slf4j.{Logger, LoggerFactory}
@@ -83,29 +83,26 @@ object RegisterService {
   /** A person with access to a community; all accounts have the same rights. */
   case class AccountUser(firstname: String, lastname: String, email: String)
 
-  /** status: created, linked (existing account got the community) or failed (message says why). */
-  case class AccountResult(email: String, status: String, message: String)
+  /** status: created, linked (existing account got the community) or failed (message says why); mailFailed: the
+   * account is there, but the mail to set the password could not be sent. */
+  case class AccountResult(email: String, status: String, message: String, mailFailed: Boolean = false)
 
   case class Eeg(tenant: String, rcNumber: String, communityId: String, name: String, description: String, online: Boolean,
                  accountInfo: AccountInfo, businessInfo: BusinessInfo, grid: Grid, contact: Contact, pontonInfo: PontonInfo, user: UserInfo,
                  accounts: Option[List[AccountUser]] = None)
 
-  case class RegisterEeg(eeg: Eeg, replyTo: ActorRef[Command]) extends Command
+  /** by, here and below: the Keycloak id of the person who asked for it, for the log. */
+  case class RegisterEeg(eeg: Eeg, by: String, replyTo: ActorRef[Command]) extends Command
 
   /** accounts: the result per login: per account of the registration's list, without a list the contact's. */
   case class EegRegistered(code: Int, message: String, accounts: List[AccountResult] = Nil) extends ResponseCommand
   case class EegRegisterError(code: Int, message: String) extends ResponseCommand
 
-  case class AddAccount(tenant: String, user: AccountUser, replyTo: ActorRef[Command]) extends Command
+  case class AddAccount(tenant: String, user: AccountUser, by: String, replyTo: ActorRef[Command]) extends Command
   case class AddAccountResponse(status: Int, result: AccountResult) extends Command
 
   case class ListAccounts(tenant: String, replyTo: ActorRef[Command]) extends Command
   case class ListAccountsResponse(status: Int, accounts: List[AccountView], message: String = "") extends Command
-
-  case class PasswordMail(username: String)
-
-  case class ResendPasswordMail(tenant: String, username: String, replyTo: ActorRef[Command]) extends Command
-  case class PasswordMailResponse(code: Int, message: String) extends Command
 
   case class PontonRegister(tenant: String, rcNumber: String, pontonInfo: PontonInfo, replyTo: ActorRef[Command]) extends Command
   case class PontonRegisterResponse(status: Int, message: String) extends Command
@@ -127,8 +124,6 @@ object RegisterService {
 
   /** New communities are registered with dynamic allocation only (E6, platform#229); existing ones keep theirs. */
   val StaticAllocationRefused: String = "Neue Gemeinschaften können nur mit dynamischer Aufteilung registriert werden."
-
-  val PasswordMailFailed: String = "Die Mail konnte nicht gesendet werden. Bitte später noch einmal versuchen."
 
   /** The gRPC value of each community type, without a default (never REGIONAL for an unknown type). */
   val GrpcGridArea: Map[GridArea, RegisterEegRequest.GRID_AREA] = Map(
@@ -175,9 +170,9 @@ object RegisterService {
   def login(user: AccountUser): User = User(None, user.firstname, user.lastname, user.email, None)
 
   /** Set up the logins; a failure becomes a result, not an exception. The groups are read once. */
-  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User]): List[AccountResult] = {
+  def setupAccounts(accounts: KeycloakAccounts, tenant: String, users: List[User], by: String): List[AccountResult] = {
     lazy val userGroups = accountGroups(accounts)
-    users.map(user => setupAccount(accounts, tenant, user, userGroups).result)
+    users.map(user => setupAccount(accounts, tenant, user, by, userGroups).result)
   }
 
   private def accountGroups(accounts: KeycloakAccounts) =
@@ -186,14 +181,16 @@ object RegisterService {
   /** The result of one login; refused: Keycloak refused it on purpose (the operator has to clear it there). */
   private case class Outcome(result: AccountResult, refused: Boolean = false)
 
-  private def setupAccount(accounts: KeycloakAccounts, tenant: String, user: User,
+  private def setupAccount(accounts: KeycloakAccounts, tenant: String, user: User, by: String,
                            userGroups: => List[org.keycloak.representations.idm.GroupRepresentation]): Outcome =
     invalidAccount(AccountUser(user.firstName, user.lastName, user.email)) match {
       case Some(reason) => Outcome(AccountResult(user.email, FailedStatus, reason))
       case None =>
         val u = user.copy(firstName = user.firstName.trim, lastName = user.lastName.trim, email = user.email.trim)
         Try(accounts.ensureAccount(tenant, u, userGroups)) match {
-          case Success(status) => Outcome(AccountResult(u.email, status.toString, ""))
+          case Success(account) =>
+            AccountLog.changed(if (account.status == AccountStatus.created) "create" else "link", by, account.userId)
+            Outcome(AccountResult(u.email, account.status.toString, "", account.mailFailed))
           case Failure(e) =>
             log.error(s"Setting up an account for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
             Outcome(AccountResult(u.email, FailedStatus, e.getMessage), refused = e.isInstanceOf[KeycloakClient.AccountRefused])
@@ -238,17 +235,17 @@ object RegisterService {
       // actor holds no state that a failed message could leave inconsistent.
       Behaviors.withMdc[Command]((message: Command) => message.logFields)(Behaviors.supervise(Behaviors.receiveMessage[Command] { message => {
         message match {
-          case RegisterEeg(eeg, replyTo) if eeg.online && eeg.pontonInfo.pontonCommType == PontonCommType.MAIL =>
+          case RegisterEeg(eeg, _, replyTo) if eeg.online && eeg.pontonInfo.pontonCommType == PontonCommType.MAIL =>
             replyTo ! EegRegisterError(400, MailNotSupported)
 
-          case RegisterEeg(eeg, replyTo) if eeg.grid.allocation == GridAllocationType.STATIC =>
+          case RegisterEeg(eeg, _, replyTo) if eeg.grid.allocation == GridAllocationType.STATIC =>
             replyTo ! EegRegisterError(400, StaticAllocationRefused)
 
           // checked before the community is registered: afterwards it could get no login
-          case RegisterEeg(eeg, replyTo) if validTenant(eeg.tenant).isEmpty =>
+          case RegisterEeg(eeg, _, replyTo) if validTenant(eeg.tenant).isEmpty =>
             replyTo ! EegRegisterError(400, "Tenant ungültig")
 
-          case RegisterEeg(eeg, replyTo) => {
+          case RegisterEeg(eeg, by, replyTo) => {
             // the tenant as the logins get it: spaces around it must not pass the backend's check
             val tenant = validTenant(eeg.tenant).get
             val request = RegisterEegRequest(tenant, eeg.rcNumber.toUpperCase(Locale.ROOT), eeg.communityId, eeg.name, eeg.description,
@@ -272,7 +269,7 @@ object RegisterService {
               // With a list of accounts (platform#166) exactly these get a login, without one the contact; all of them
               // with the community's tenant.
               case Success((_, state)) if state =>
-                replyTo ! EegRegistered(201, "", setupAccounts(accounts, tenant, registrationLogins(eeg)))
+                replyTo ! EegRegistered(201, "", setupAccounts(accounts, tenant, registrationLogins(eeg), by))
               case Failure(e) =>
                 log.error("Failure Create User", e)
                 replyTo ! EegRegisterError(UpstreamFailed, s"Creating Tenant failed! ${e.getMessage}")
@@ -282,11 +279,11 @@ object RegisterService {
             }(LogContext.inherited(ec))
           }
 
-          case AddAccount(tenant, user, replyTo) if validTenant(tenant).isEmpty =>
+          case AddAccount(tenant, user, _, replyTo) if validTenant(tenant).isEmpty =>
             replyTo ! AddAccountResponse(400, AccountResult(user.email, FailedStatus, "EEG fehlt oder ungültig"))
 
-          case AddAccount(tenant, user, replyTo) =>
-            val outcome = setupAccount(accounts, validTenant(tenant).get, login(user), accountGroups(accounts))
+          case AddAccount(tenant, user, by, replyTo) =>
+            val outcome = setupAccount(accounts, validTenant(tenant).get, login(user), by, accountGroups(accounts))
             val status = if (outcome.result.status != FailedStatus) 200
               else if (invalidAccount(user).isDefined) 400
               else if (outcome.refused) 409 else 500
@@ -303,17 +300,7 @@ object RegisterService {
                 replyTo ! ListAccountsResponse(500, Nil, "Accounts konnten nicht geladen werden")
             }
 
-          case ResendPasswordMail(tenant, username, replyTo) if validTenant(tenant).isEmpty || username.trim.isEmpty =>
-            replyTo ! PasswordMailResponse(400, "EEG oder Benutzername fehlt oder ungültig")
-
-          case ResendPasswordMail(tenant, username, replyTo) =>
-            Try(accounts.resendPasswordMail(validTenant(tenant).get, username.trim)) match {
-              case Success(_) => replyTo ! PasswordMailResponse(200, "")
-              case Failure(e: KeycloakClient.AccountRefused) => replyTo ! PasswordMailResponse(409, e.getMessage)
-              case Failure(e) =>
-                log.error(s"Sending the set-password mail for tenant ${tenant.toUpperCase(Locale.ROOT)} failed", e)
-                replyTo ! PasswordMailResponse(UpstreamFailed, PasswordMailFailed)
-            }
+          case request: AccountService.Request => AccountService.handle(accounts, request)
 
           case PontonRegister(_, _, pontonInfo, replyTo) if pontonInfo.pontonCommType == PontonCommType.MAIL =>
             replyTo ! PontonRegisterResponse(400, MailNotSupported)

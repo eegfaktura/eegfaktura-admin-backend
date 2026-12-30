@@ -28,7 +28,7 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
   // a node that gives the same answers to every message: no state shared between the tests
   private def answeringNode(register: RegisterService.Command, ponton: RegisterService.Command): Behavior[RegisterService.Command] =
     Behaviors.receiveMessage {
-      case RegisterService.RegisterEeg(_, replyTo) =>
+      case RegisterService.RegisterEeg(_, _, replyTo) =>
         replyTo ! register
         Behaviors.same
       case RegisterService.PontonRegister(_, _, _, replyTo) =>
@@ -112,35 +112,6 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
         field[Int](body, "status") shouldBe Right(code)
         field[String](body, "message") shouldBe Right("refused")
       }
-    }
-  }
-
-  "POST /eeg/passwordMail" should {
-    "answer with the status and message of the service" in {
-      Seq(200 -> StatusCodes.OK, 409 -> StatusCodes.Conflict, 502 -> StatusCodes.BadGateway).foreach { case (code, expected) =>
-        val node = testKit.spawn(Behaviors.receiveMessage[RegisterService.Command] {
-          case RegisterService.ResendPasswordMail("TE100002", "ottan", replyTo) =>
-            replyTo ! RegisterService.PasswordMailResponse(code, "text")
-            Behaviors.same
-          case _ => Behaviors.same
-        })
-        val (status, body) = call(new RegistrationRoutes(RouteCalls.superuser, node).route,
-          post("/eeg/passwordMail?tenant=TE100002", """{"username":"ottan"}"""))
-        status shouldBe expected
-        field[Int](body, "code") shouldBe Right(code)
-        field[String](body, "message") shouldBe Right("text")
-      }
-    }
-
-    "refuse a caller without a token" in {
-      val request = post("/eeg/passwordMail?tenant=TE100002", """{"username":"ottan"}""")
-      call(routes, request.withHeaders(Nil))._1 shouldBe StatusCodes.Unauthorized
-    }
-
-    "refuse a caller who is no superuser" in {
-      val noSuperuser = new RegistrationRoutes(
-        _ => scala.concurrent.Future.successful(Some(AuthenticatedUser("sub", None, None, Set.empty))), testKit.spawn(answeringNode(refusal, registered))).route
-      call(noSuperuser, post("/eeg/passwordMail?tenant=TE100002", """{"username":"ottan"}"""))._1 shouldBe StatusCodes.Forbidden
     }
   }
 

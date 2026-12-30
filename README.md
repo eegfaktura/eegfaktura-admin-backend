@@ -94,7 +94,9 @@ Every log line goes through one setup (`at.ourproject.logging`, `logback.xml`): 
 access line (`event.action=http.access`, one per request except `/healthz` and `/readyz`) `http.request.method`,
 `http.route`, `http.response.status_code`, `event.duration` (ns), `event.outcome`, `request.id` (`X-Request-Id`, echoed),
 `trace.id`/`span.id` (`traceparent`), `tenant.id`, `client.id` (the token's `azp`). No user, e-mail, user agent, address
-or query values.
+or query values. One exception: each change to an account (`event.action=account.create`, `link`, `remove`,
+`lock`, `unlock`, `update`, `password_mail`) writes a line with `user.id` (who) and `user.target.id` (whose account),
+both as Keycloak id, without name or e-mail.
 
 Exposed port: **8085** (HTTP/REST).
 

@@ -15,23 +15,27 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       val calls = scala.collection.mutable.ListBuffer[String]()
       override protected def searchUsersByEmail(email: String): java.util.List[UserRepresentation] = search(email)
       override def createUser(user: KeycloakClient.User, tenant: String,
-                              userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit =
+                              userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): (String, Boolean) = {
         calls += s"create ${user.username.getOrElse("-")} $tenant"
+        ("user-1", true)
+      }
       override def configureUser(userId: String, tenant: String, userInfo: KeycloakClient.User,
-                                 userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Unit =
+                                 userGroups: List[org.keycloak.representations.idm.GroupRepresentation]): Boolean = {
         calls += s"configure $userId $tenant"
+        false
+      }
     }
     val person = KeycloakClient.User(None, "Maria", "Muster", "a@test.local", None)
 
     "create an account with the tenant when no user has the e-mail" in {
       val kc = new Recording(_ => java.util.List.of())
-      kc.ensureAccount("GC123456-001", person, Nil) shouldBe AccountStatus.created
+      kc.ensureAccount("GC123456-001", person, Nil) shouldBe KeycloakClient.EnsuredAccount(AccountStatus.created, "user-1", mailFailed = true)
       kc.calls shouldBe List("create - GC123456-001")
     }
 
     "create the account with the username it is given" in {
       val kc = new Recording(_ => java.util.List.of())
-      kc.ensureAccount("RC100001", person.copy(username = Some("maria")), Nil) shouldBe AccountStatus.created
+      kc.ensureAccount("RC100001", person.copy(username = Some("maria")), Nil).status shouldBe AccountStatus.created
       kc.calls shouldBe List("create maria RC100001")
     }
 
@@ -39,7 +43,7 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       val user = new UserRepresentation()
       user.setId("user-1")
       val kc = new Recording(_ => java.util.List.of(user))
-      kc.ensureAccount("GC123456-001", person, Nil) shouldBe AccountStatus.linked
+      kc.ensureAccount("GC123456-001", person, Nil) shouldBe KeycloakClient.EnsuredAccount(AccountStatus.linked, "user-1")
       kc.calls shouldBe List("configure user-1 GC123456-001")
     }
 
@@ -88,12 +92,12 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
 
     "leave the account as it is when its credentials cannot be read" in {
       val kc = client(proxy(classOf[UsersResource]) { case "get" => userResource("credentials") })
-      noException should be thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
+      kc.configureUser("user-1", "RC100001", person, Nil) shouldBe false
     }
 
-    "not fail the account when the set-password mail cannot be sent" in {
+    "not fail the account when the set-password mail cannot be sent, but say so" in {
       val kc = client(proxy(classOf[UsersResource]) { case "get" => userResource("executeActionsEmail") })
-      noException should be thrownBy kc.configureUser("user-1", "RC100001", person, Nil)
+      kc.configureUser("user-1", "RC100001", person, Nil) shouldBe true
     }
 
     "be a RuntimeException when the groups are read" in {
@@ -151,14 +155,15 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       }).asInstanceOf[T]
 
     // Keycloak with usernames that are taken; `created` holds the usernames of the new accounts
-    class Taken(taken: String => Boolean, byEmail: List[UserRepresentation] = Nil) extends KeycloakClient(null, null) {
+    class Taken(taken: String => Boolean, byEmail: List[UserRepresentation] = Nil, mailFails: Boolean = false) extends KeycloakClient(null, null) {
       val created = scala.collection.mutable.ListBuffer[String]()
       override protected def users: UsersResource = proxy(classOf[UsersResource]) {
         case ("create", Array(u: UserRepresentation)) if taken(u.getUsername) => Response.status(409).build()
         case ("create", Array(u: UserRepresentation)) =>
           created += u.getUsername
           Response.created(java.net.URI.create("http://keycloak/users/user-1")).build()
-        case ("get", _) => proxy(classOf[UserResource])((_, _) => null)
+        case ("get", _) => proxy(classOf[UserResource])((method, _) =>
+          if (mailFails && method == "executeActionsEmail") throw new jakarta.ws.rs.InternalServerErrorException("no SMTP") else null)
         case (search, _) if search.startsWith("search") => java.util.Arrays.asList(byEmail: _*)
         case _ => null
       }
@@ -170,6 +175,13 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
       val kc = new Taken(nine)
       kc.createUser(person, "RC100001", Nil)
       kc.created shouldBe List("MusterMa10")
+    }
+
+    "answer with the id and whether the set-password mail failed" in {
+      new Taken(_ => false).createUser(person, "RC100001", Nil) shouldBe (("user-1", false))
+      new Taken(_ => false, mailFails = true).createUser(person, "RC100001", Nil) shouldBe (("user-1", true))
+      // with a password from the operator there is no mail
+      new Taken(_ => false, mailFails = true).createUser(person.copy(password = Some("given")), "RC100001", Nil) shouldBe (("user-1", false))
     }
 
     "refuse with a readable message when no username is free" in {
@@ -231,7 +243,7 @@ class KeycloakClientSpec extends AnyWordSpecLike with Matchers {
 
     "mail a link to set the password that is valid for 3 days" in {
       val kc = new OneAccount()
-      kc.resendPasswordMail("rc100001", "ottan")
+      kc.resendPasswordMail("rc100001", "ottan") shouldBe "user-1"
       kc.mails shouldBe List(java.util.List.of("UPDATE_PASSWORD") -> Integer.valueOf(259200))
     }
 
