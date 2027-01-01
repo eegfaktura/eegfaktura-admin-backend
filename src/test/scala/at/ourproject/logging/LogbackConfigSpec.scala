@@ -24,10 +24,11 @@ class LogbackConfigSpec extends AnyWordSpec with Matchers {
   private def debug(ctx: LoggerContext, name: String) = ctx.getLogger(name).isDebugEnabled
   private def error(ctx: LoggerContext, name: String) = ctx.getLogger(name).isErrorEnabled
 
-  "the access logger" should {
-    "write its info lines at LOG_LEVEL=warn and LOG_LEVEL_APP=error" in withConfig("LOG_LEVEL" -> "warn", "LOG_LEVEL_APP" -> "error") { ctx =>
+  "the access logger and the log of account changes" should {
+    "write their info lines at LOG_LEVEL=warn and LOG_LEVEL_APP=error" in withConfig("LOG_LEVEL" -> "warn", "LOG_LEVEL_APP" -> "error") { ctx =>
       ctx.getLogger("at.ourproject").isWarnEnabled shouldBe false // the application loggers follow LOG_LEVEL_APP
       ctx.getLogger("at.ourproject.access").isInfoEnabled shouldBe true
+      ctx.getLogger("at.ourproject.account").isInfoEnabled shouldBe true
     }
   }
 

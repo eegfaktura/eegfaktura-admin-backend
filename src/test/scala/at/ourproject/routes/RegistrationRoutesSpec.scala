@@ -28,7 +28,7 @@ class RegistrationRoutesSpec extends AnyWordSpecLike with Matchers with BeforeAn
   // a node that gives the same answers to every message: no state shared between the tests
   private def answeringNode(register: RegisterService.Command, ponton: RegisterService.Command): Behavior[RegisterService.Command] =
     Behaviors.receiveMessage {
-      case RegisterService.RegisterEeg(_, replyTo) =>
+      case RegisterService.RegisterEeg(_, _, replyTo) =>
         replyTo ! register
         Behaviors.same
       case RegisterService.PontonRegister(_, _, _, replyTo) =>

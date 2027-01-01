@@ -19,6 +19,13 @@ class NeverLogSpec extends AnyWordSpec with Matchers {
     Allowed("Registration.scala", "reason", "text of LogSettings.validate: the name and value of a log variable"),
     Allowed("logging/AccessLog.scala", "method", "the HTTP method"),
     Allowed("logging/AccessLog.scala", "result", "the outcome: success, failure or refused"),
+    // the persons of an account change as Keycloak ids: the one exception, decided 2026-12-30 (platform#326)
+    Allowed("logging/AccountLog.scala", "action", "a fixed word of the calling code, e.g. lock"),
+    Allowed("logging/AccountLog.scala", "UserId", "the field name user.id"),
+    Allowed("logging/AccountLog.scala", "by", "Keycloak id of the person who made the change, no name"),
+    Allowed("logging/AccountLog.scala", "TargetId", "the field name user.target.id"),
+    Allowed("logging/AccountLog.scala", "target", "Keycloak id of the changed account, no name"),
+    Allowed("services/AccountService.scala", "action", "a fixed word of the calling code, e.g. lock"),
     Allowed("logging/LogContext.scala", "message", "the adapter behind RequestContext.log: Pekko's text, checked where Pekko writes it"),
     Allowed("routes/AdminRoutes.scala", "reason", "the backend's fixed refusal text or the message of the exception logged with it"),
     Allowed("routes/HealthRoutes.scala", "name", "name of a JDBC connection property, from the config"),
